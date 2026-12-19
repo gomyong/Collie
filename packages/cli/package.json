@@ -1,0 +1,21 @@
+{
+  "name": "@collie-dev/cli",
+  "version": "0.1.0",
+  "description": "Local-first pre-prompt blackbox, honest check runner, and commit-free safe rewind CLI",
+  "type": "module",
+  "bin": {
+    "collie": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@clack/prompts": "^0.9.1",
+    "@collie-dev/shared": "0.1.0",
+    "chokidar": "^4.0.3",
+    "commander": "^13.1.0"
+  }
+}

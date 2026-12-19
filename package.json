@@ -1,0 +1,25 @@
+{
+  "name": "collie-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Zero-ceremony pre-prompt snapshots, honest verification, and commit-free safe rewind for AI-assisted coding.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @collie-dev/shared && npm run build -w @collie-dev/cli",
+    "typecheck": "npm run typecheck -w @collie-dev/shared && npm run typecheck -w @collie-dev/cli",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

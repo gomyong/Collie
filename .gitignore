@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Local Collie state
+.collie/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Wrangler / Cloudflare
+.wrangler/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+coverage/
