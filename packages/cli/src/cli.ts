@@ -133,7 +133,7 @@ program
       return;
     }
     for (const snap of report.snapshots) {
-      console.log(`  ${formatSnapshotTimelineLine(snap)}`);
+      console.log(`  ${formatSnapshotTimelineLine(snap, report.hasConfiguredCheck)}`);
     }
   });
 
@@ -197,11 +197,12 @@ program
           }
 
           if (!opts.dryRun && process.stdin.isTTY && process.stdout.isTTY) {
+            const hasCheck = Boolean(config.checkCommand);
             const picked = await p.select({
               message: 'Which moment do you want to return to?',
               options: choices.map((snap) => ({
                 value: snap.id,
-                label: formatRewindPickerLabel(snap),
+                label: formatRewindPickerLabel(snap, hasCheck),
                 hint: formatRelativeTime(snap.createdAt),
               })),
             });

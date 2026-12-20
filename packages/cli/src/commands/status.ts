@@ -9,12 +9,13 @@ import { getUserHomeDir } from '../hooks/types.js';
 export interface StatusReport {
   healthLine: string;
   installedAgents: string[];
+  hasConfiguredCheck: boolean;
   hasUncapturedEdits: boolean;
   latestSnapshotId: number | null;
   snapshots: SnapshotRecord[];
 }
 
-export function formatCheckBadge(snap: SnapshotRecord): string {
+export function formatCheckBadge(snap: SnapshotRecord, hasConfiguredCheck?: boolean): string {
   const label = snap.checkLabel ? ` (${snap.checkLabel})` : '';
   switch (snap.testStatus) {
     case 'PASS':
@@ -27,7 +28,10 @@ export function formatCheckBadge(snap: SnapshotRecord): string {
       return `CHECKING${label}...`;
     case 'UNVERIFIED':
     default:
-      return snap.checkCommand ? 'UNVERIFIED' : 'No check';
+      if (snap.checkCommand || hasConfiguredCheck) {
+        return snap.triggerSource === 'prompt' ? 'pre-prompt' : 'UNVERIFIED';
+      }
+      return 'No check';
   }
 }
 
@@ -53,7 +57,10 @@ function truncateText(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
-export function formatSnapshotTimelineLine(snap: SnapshotRecord): string {
+export function formatSnapshotTimelineLine(
+  snap: SnapshotRecord,
+  hasConfiguredCheck?: boolean,
+): string {
   const prefix =
     snap.triggerSource === 'prompt'
       ? `Before: "${snap.intentSummary ?? '(prompt)'}"`
@@ -66,10 +73,13 @@ export function formatSnapshotTimelineLine(snap: SnapshotRecord): string {
       ? `(${snap.changedFilesCount} files: ${snap.changedFilesSample.slice(0, 3).join(', ')}${snap.changedFilesCount > 3 ? ', ...' : ''})`
       : '(no file diff)';
 
-  return `#${snap.id}  ${prefix}  ${filesPart}  [${formatCheckBadge(snap)}]`;
+  return `#${snap.id}  ${prefix}  ${filesPart}  [${formatCheckBadge(snap, hasConfiguredCheck)}]`;
 }
 
-export function formatRewindPickerLabel(snap: SnapshotRecord): string {
+export function formatRewindPickerLabel(
+  snap: SnapshotRecord,
+  hasConfiguredCheck?: boolean,
+): string {
   const rawPrefix =
     snap.triggerSource === 'prompt'
       ? `Before: "${truncateText(snap.intentSummary ?? '(prompt)', 40)}"`
@@ -80,7 +90,7 @@ export function formatRewindPickerLabel(snap: SnapshotRecord): string {
   const fileCount =
     snap.changedFilesCount > 0 ? ` (${snap.changedFilesCount}f)` : '';
 
-  return `#${snap.id}  ${rawPrefix}${fileCount}  [${formatCheckBadge(snap)}]`;
+  return `#${snap.id}  ${rawPrefix}${fileCount}  [${formatCheckBadge(snap, hasConfiguredCheck)}]`;
 }
 
 export async function getStatusReport(
@@ -133,6 +143,7 @@ export async function getStatusReport(
     return {
       healthLine,
       installedAgents,
+      hasConfiguredCheck: Boolean(config.checkCommand),
       hasUncapturedEdits,
       latestSnapshotId: latest?.id ?? null,
       snapshots,
