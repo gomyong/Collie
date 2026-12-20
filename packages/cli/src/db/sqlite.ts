@@ -20,6 +20,10 @@ export interface InsertSnapshotInput {
   changedFilesCount: number;
   changedFilesSample: string[];
   testStatus?: TestStatus;
+  checkCommand?: string | null;
+  checkLabel?: string | null;
+  checkDurationMs?: number | null;
+  checkOutput?: string | null;
   dedupeKey?: string | null;
 }
 
@@ -152,8 +156,8 @@ export class CollieDb {
       INSERT INTO snapshots (
         worktree_id, tree_hash, commit_hash, head_commit, branch,
         trigger_source, intent_summary, changed_files_count, changed_files_sample,
-        test_status, dedupe_key
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        test_status, check_command, check_label, check_duration_ms, check_output, dedupe_key
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const info = stmt.run(
       input.worktreeId,
@@ -166,6 +170,10 @@ export class CollieDb {
       input.changedFilesCount,
       JSON.stringify(input.changedFilesSample),
       input.testStatus ?? 'UNVERIFIED',
+      input.checkCommand ?? null,
+      input.checkLabel ?? null,
+      input.checkDurationMs ?? null,
+      input.checkOutput ?? null,
       input.dedupeKey ?? null,
     );
     const id = Number(info.lastInsertRowid);
@@ -202,6 +210,19 @@ export class CollieDb {
     const row = this.db
       .prepare('SELECT * FROM snapshots WHERE worktree_id = ? AND dedupe_key = ? ORDER BY id DESC LIMIT 1')
       .get(worktreeId, dedupeKey) as RawSnapshotRow | undefined;
+    return row ? mapSnapshotRow(row) : null;
+  }
+
+  findVerifiedByTreeHash(
+    worktreeId: string,
+    treeHash: string,
+    checkCommand: string,
+  ): SnapshotRecord | null {
+    const row = this.db
+      .prepare(
+        "SELECT * FROM snapshots WHERE worktree_id = ? AND tree_hash = ? AND check_command = ? AND test_status IN ('PASS', 'FAIL') ORDER BY id DESC LIMIT 1",
+      )
+      .get(worktreeId, treeHash, checkCommand) as RawSnapshotRow | undefined;
     return row ? mapSnapshotRow(row) : null;
   }
 

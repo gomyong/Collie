@@ -243,6 +243,11 @@ export async function captureSnapshot(
   });
   const commitHash = commitRes.stdout.trim();
 
+  // Inherit an existing PASS/FAIL check result only when BOTH exact treeHash and checkCommand match
+  const inherited = config.checkCommand
+    ? db.findVerifiedByTreeHash(paths.worktreeId, treeHash, config.checkCommand)
+    : null;
+
   const snapshot = db.insertSnapshot({
     worktreeId: paths.worktreeId,
     treeHash,
@@ -253,7 +258,11 @@ export async function captureSnapshot(
     intentSummary,
     changedFilesCount: changedFiles.length,
     changedFilesSample: changedFiles.slice(0, 5),
-    testStatus: 'UNVERIFIED',
+    testStatus: inherited?.testStatus ?? 'UNVERIFIED',
+    checkCommand: inherited?.checkCommand ?? null,
+    checkLabel: inherited?.checkLabel ?? null,
+    checkDurationMs: inherited?.checkDurationMs ?? null,
+    checkOutput: inherited?.checkOutput ?? null,
     dedupeKey: options.dedupeKey ?? null,
   });
 
