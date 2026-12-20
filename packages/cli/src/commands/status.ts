@@ -31,6 +31,28 @@ export function formatCheckBadge(snap: SnapshotRecord): string {
   }
 }
 
+export function formatRelativeTime(sqliteOrIsoDate: string, nowMs = Date.now()): string {
+  const normalized = sqliteOrIsoDate.includes('T')
+    ? sqliteOrIsoDate
+    : `${sqliteOrIsoDate.replace(' ', 'T')}Z`;
+  const parsedMs = Date.parse(normalized);
+  if (Number.isNaN(parsedMs)) return sqliteOrIsoDate;
+
+  const diffSec = Math.max(0, Math.floor((nowMs - parsedMs) / 1000));
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+function truncateText(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, maxLen - 1)}…`;
+}
+
 export function formatSnapshotTimelineLine(snap: SnapshotRecord): string {
   const prefix =
     snap.triggerSource === 'prompt'
@@ -45,6 +67,20 @@ export function formatSnapshotTimelineLine(snap: SnapshotRecord): string {
       : '(no file diff)';
 
   return `#${snap.id}  ${prefix}  ${filesPart}  [${formatCheckBadge(snap)}]`;
+}
+
+export function formatRewindPickerLabel(snap: SnapshotRecord): string {
+  const rawPrefix =
+    snap.triggerSource === 'prompt'
+      ? `Before: "${truncateText(snap.intentSummary ?? '(prompt)', 40)}"`
+      : snap.intentSummary
+        ? truncateText(snap.intentSummary, 44)
+        : `[${snap.triggerSource}]`;
+
+  const fileCount =
+    snap.changedFilesCount > 0 ? ` (${snap.changedFilesCount}f)` : '';
+
+  return `#${snap.id}  ${rawPrefix}${fileCount}  [${formatCheckBadge(snap)}]`;
 }
 
 export async function getStatusReport(
