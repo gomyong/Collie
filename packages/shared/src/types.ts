@@ -111,6 +111,7 @@ export interface RewindJournal {
   preRewindSnapshotId: number;
   targetSnapshotId: number;
   quarantinedFiles: QuarantinedFile[];
+  recreatedFiles?: string[];
 }
 
 export type ExactTreeVerificationStatus = 'PASS' | 'FAIL' | 'UNVERIFIED';

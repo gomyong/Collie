@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { initRepository } from '../commands/init.js';
 import { getStatusReport } from '../commands/status.js';
+import { loadConfig } from '../config/config.js';
+import { CollieDb } from '../db/sqlite.js';
+import { findInitializedRepoPaths } from '../git/paths.js';
+import { executeRewind, executeUndo } from '../git/rewind.js';
 import { listHookAdapters } from '../hooks/registry.js';
 import { createTempGitRepo, withIsolatedCollieEnv } from './helpers.js';
 
@@ -163,6 +168,126 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
         });
         for (const h of thirdRes.hookResults) {
           expect(h.alreadyInstalled).toBe(true);
+        }
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('A-2: undo moves unmodified rewind-recreated files to quarantine, preserves modified ones, survives crash journals, and migrates old state.db', async () => {
+    const env = await createTempGitRepo({
+      'src/old.ts': 'export const old = 1;\n',
+      'src/keep.ts': 'export const keep = 1;\n',
+    });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const initRes = await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          checkCommandOverride: null,
+        });
+
+        const paths = (await findInitializedRepoPaths(env.repoDir))!;
+        const config = loadConfig(paths);
+        const db = CollieDb.open(paths);
+
+        try {
+          // Case 1: Delete old.ts -> rewind recreates old.ts -> undo moves old.ts to quarantine
+          fs.rmSync(path.join(env.repoDir, 'src/old.ts'));
+          fs.writeFileSync(path.join(env.repoDir, 'src/keep.ts'), 'export const keep = 2;\n');
+
+          await executeRewind(paths, db, config, { targetSnapshotId: initRes.initialSnapshotId });
+          expect(fs.existsSync(path.join(env.repoDir, 'src/old.ts'))).toBe(true);
+
+          const undo1 = await executeUndo(paths, db);
+          expect(fs.existsSync(path.join(env.repoDir, 'src/old.ts'))).toBe(false);
+          expect(fs.readFileSync(path.join(env.repoDir, 'src/keep.ts'), 'utf8')).toContain('keep = 2');
+          expect(undo1.quarantinedRecreatedFiles.map((q) => q.originalPath)).toEqual(['src/old.ts']);
+          expect(fs.existsSync(undo1.quarantinedRecreatedFiles[0]!.quarantinePath)).toBe(true);
+          expect(undo1.skippedModifiedRecreatedFiles).toEqual([]);
+
+          // Case 2: Delete old.ts -> rewind -> user edits old.ts -> undo leaves old.ts untouched and reports it
+          await executeRewind(paths, db, config, { targetSnapshotId: initRes.initialSnapshotId });
+          expect(fs.existsSync(path.join(env.repoDir, 'src/old.ts'))).toBe(true);
+          fs.writeFileSync(path.join(env.repoDir, 'src/old.ts'), 'export const old = 999; // user edit\n');
+
+          const undo2 = await executeUndo(paths, db);
+          expect(fs.existsSync(path.join(env.repoDir, 'src/old.ts'))).toBe(true);
+          expect(fs.readFileSync(path.join(env.repoDir, 'src/old.ts'), 'utf8')).toContain('user edit');
+          expect(undo2.skippedModifiedRecreatedFiles).toEqual(['src/old.ts']);
+          expect(undo2.quarantinedRecreatedFiles).toEqual([]);
+
+          // Case 3: Crash mid-rewind after recreating old.ts -> journal-based undo still quarantines old.ts
+          fs.rmSync(path.join(env.repoDir, 'src/old.ts'));
+          // Make sure old.ts is restored first (only old.ts differs from initialSnapshot)
+          fs.writeFileSync(path.join(env.repoDir, 'src/keep.ts'), 'export const keep = 1;\n');
+          await expect(
+            executeRewind(paths, db, config, {
+              targetSnapshotId: initRes.initialSnapshotId,
+              onAfterFirstFileRestored: () => {
+                throw new Error('SIMULATED_CRASH');
+              },
+            }),
+          ).rejects.toThrow('SIMULATED_CRASH');
+          expect(fs.existsSync(path.join(env.repoDir, 'src/old.ts'))).toBe(true);
+
+          const undo3 = await executeUndo(paths, db);
+          expect(fs.existsSync(path.join(env.repoDir, 'src/old.ts'))).toBe(false);
+          expect(undo3.quarantinedRecreatedFiles.map((q) => q.originalPath)).toEqual(['src/old.ts']);
+        } finally {
+          db.close();
+        }
+
+        // Case 4: Existing old-schema state.db without `recreated_files_json` opens and migrates cleanly
+        const legacyDbPath = path.join(env.baseDir, 'legacy-state.db');
+        const rawLegacy = new DatabaseSync(legacyDbPath);
+        rawLegacy.exec(`
+          CREATE TABLE snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            worktree_id TEXT NOT NULL,
+            tree_hash TEXT NOT NULL,
+            commit_hash TEXT NOT NULL,
+            head_commit TEXT NOT NULL,
+            branch TEXT NOT NULL,
+            trigger_source TEXT NOT NULL,
+            intent_summary TEXT,
+            changed_files_count INTEGER DEFAULT 0,
+            changed_files_sample TEXT DEFAULT '[]',
+            test_status TEXT DEFAULT 'UNVERIFIED',
+            check_command TEXT,
+            check_label TEXT,
+            check_duration_ms INTEGER,
+            check_output TEXT,
+            failure_note TEXT,
+            rewound_from_id INTEGER,
+            dedupe_key TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE TABLE rewind_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            worktree_id TEXT NOT NULL,
+            pre_rewind_snapshot_id INTEGER NOT NULL,
+            target_snapshot_id INTEGER NOT NULL,
+            quarantined_files_json TEXT DEFAULT '[]',
+            failure_note TEXT,
+            undone INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+          INSERT INTO rewind_history (worktree_id, pre_rewind_snapshot_id, target_snapshot_id)
+          VALUES ('wt1', 2, 1);
+        `);
+        rawLegacy.close();
+
+        const migratedDb = new CollieDb(legacyDbPath);
+        try {
+          const hist = migratedDb.getLatestUndoableRewind('wt1');
+          expect(hist).not.toBeNull();
+          expect(hist!.recreatedFiles).toEqual([]);
+        } finally {
+          migratedDb.close();
         }
       });
     } finally {

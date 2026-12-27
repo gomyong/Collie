@@ -323,8 +323,20 @@ program
     try {
       const undone = await executeUndo(paths, db);
       console.log(
-        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined).`,
+        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined, ${undone.quarantinedRecreatedFiles.length} moved to quarantine).`,
       );
+      if (undone.quarantinedRecreatedFiles.length > 0) {
+        console.log('  Moved rewind-recreated files to quarantine:');
+        for (const q of undone.quarantinedRecreatedFiles) {
+          console.log(`    - ${q.originalPath} -> ${q.quarantinePath}`);
+        }
+      }
+      if (undone.skippedModifiedRecreatedFiles.length > 0) {
+        console.log('  ⚠ Left modified file(s) in place (edited after rewind):');
+        for (const f of undone.skippedModifiedRecreatedFiles) {
+          console.log(`    - ${f}`);
+        }
+      }
     } finally {
       db.close();
     }
