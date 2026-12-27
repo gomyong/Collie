@@ -32,7 +32,6 @@ import {
 import { pruneSnapshots, writeWorkingTreeSnapshot } from './git/store.js';
 import { handleHookInvocation } from './hooks/handler.js';
 import { listHookAdapters } from './hooks/registry.js';
-import { startMcpServer } from './mcp/server.js';
 import { startFallbackWatcher } from './watcher/fs.js';
 import { runCheckForSnapshot } from './watcher/runner.js';
 
@@ -478,6 +477,7 @@ program
       console.log(JSON.stringify(snippet, null, 2));
       return;
     }
+    const { startMcpServer } = await import('./mcp/server.js');
     await startMcpServer(process.cwd());
   });
 

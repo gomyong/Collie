@@ -566,4 +566,20 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
       env?.cleanup();
     }
   });
+
+  it('B-5: cli lazily imports MCP server only when running collie mcp', () => {
+    const cliSrc = fs.readFileSync(path.resolve(THIS_DIR, '../cli.ts'), 'utf8');
+    const cliDist = fs.readFileSync(path.resolve(THIS_DIR, '../../dist/cli.js'), 'utf8');
+
+    expect(cliSrc).not.toMatch(/^\s*import\s+.*from\s+['"]\.\/mcp\/server\.js['"]/m);
+    expect(cliDist).not.toMatch(/^\s*import\s+.*from\s+['"]\.\/mcp\/server\.js['"]/m);
+    expect(cliDist).toMatch(/import\(['"]\.\/mcp\/server\.js['"]\)/);
+
+    // `collie mcp --print-config` still works cleanly without starting the server
+    const out = execFileSync(process.execPath, [CLI_DIST_ENTRY, 'mcp', '--print-config'], {
+      encoding: 'utf8',
+    });
+    const parsed = JSON.parse(out) as { mcpServers: { collie: { args: string[] } } };
+    expect(parsed.mcpServers.collie.args).toContain('mcp');
+  });
 });
