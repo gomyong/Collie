@@ -1,6 +1,6 @@
 {
   "name": "@collie-dev/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Local-first pre-prompt blackbox, honest check runner, and commit-free safe rewind CLI",
   "license": "MIT",
   "repository": {
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@clack/prompts": "^0.9.1",
-    "@collie-dev/shared": "0.1.1",
+    "@collie-dev/shared": "0.1.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "chokidar": "^4.0.3",
     "commander": "^13.1.0",

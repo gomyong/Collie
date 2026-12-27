@@ -3,6 +3,23 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-27
+
+Pre-publish security, reliability, and usability fixes.
+
+### Fixed
+- **Hook health checks & in-place repair (all 5 adapters):** Verify that configured hook executables and script paths actually exist on disk so `collie status` warns and recommends `collie init` for broken hooks, and `collie init` updates mismatched Collie hook commands in-place without duplicating entries or disturbing user hooks.
+- **Complete `collie undo` recovery for recreated files:** Record rewind-recreated files in the pre-mutation crash journal and `rewind_history.recreated_files_json` (with automatic `ALTER TABLE` migration for existing `state.db` files). On `undo`, move unmodified recreated files safely to quarantine and leave post-rewind user-modified files untouched with a clear warning.
+- **MCP `suggestedCommand` shell injection guard:** Keep `suggestedCommand` strictly to `collie rewind --to <id>` and return any failure note in a separate `suggestedNote` field.
+- **Global install guidance & `npx` cache warning:** Updated README quickstart to `npm install -g @collie-dev/cli` followed by `collie init`, and added a warning when `init` runs from an `_npx` cache path.
+- **`collie pr-brief` privacy defaults & sanitization:** Omit prompt checkpoints by default across both Markdown and `--json` (opt-in via `--prompts`, keeping `--no-prompts` compatible), and neutralize `@mentions`, Markdown links, and Markdown images in both prompts and commit subjects.
+- **`collie status` diagnostics:** Display a concise error line (falling back to the last non-empty line) beneath `FAIL` snapshots and any `failureNote` beneath snapshots, without printing `checkOutput` on `PASS` snapshots.
+- **Test portability & npm package metadata:** Initialize temporary bare remotes with `-b main` regardless of user `init.defaultBranch`, and include `README.md` and `LICENSE` in the `@collie-dev/cli` package.
+
+### Changed
+- **Lazy MCP server loading:** Dynamically `import('./mcp/server.js')` only when executing `collie mcp` so hooks and other CLI commands do not pay MCP SDK startup overhead.
+- **Documentation clarity:** Clarified in README that `allowMcpRewind: false` guards rewind via MCP specifically (agents with terminal access can still invoke CLI commands directly).
+
 ## [0.1.1] - 2026-12-27
 
 ### Fixed

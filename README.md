@@ -95,7 +95,7 @@ collie pr-brief --post    # Post comment via your own `gh` CLI
 * **Phase 1C (Pending):** Real-user usability validation (`D-1`~`D-3`).
 * **Phase 2 (Done):** Stdio MCP server (`collie mcp`, `allowMcpRewind: false` default, inline `recent_failures`, `AC-10`).
 * **Phase 3 (Done):** Opt-in PR summary CLI (`collie pr-brief` with `AC-5` exact tree-hash verification and `gh` CLI posting).
-* **v0.1.1 (Latest):** Beta release with clean npm packaging (`dist/` only) and [CHANGELOG.md](./CHANGELOG.md).
+* **v0.1.2 (Latest):** Pre-publish hardening (broken hook detection/repair, complete `undo`, MCP command-injection fix, opt-in `pr-brief --prompts`, lazy MCP loading) — see [CHANGELOG.md](./CHANGELOG.md).
 * **Next:** Real-user usability validation (`D-1`~`D-3`) and optional GitHub App.
 
 ---
