@@ -21,7 +21,8 @@ Collie captures your workspace automatically right before each AI prompt (via na
 Requires **Node.js 22.5+** (uses built-in `node:sqlite`, zero native C++ build overhead).
 
 ```bash
-npx @collie-dev/cli init
+npm install -g @collie-dev/cli
+collie init
 ```
 
 This enables Collie for the current repository (and every linked `git worktree` automatically) and installs non-blocking global lifecycle hooks in priority order:

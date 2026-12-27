@@ -112,6 +112,9 @@ program
     if (result.inferredWarning) {
       console.log(`   ⚠ ${result.inferredWarning}`);
     }
+    if (result.npxWarning) {
+      console.log(`   ⚠ ${result.npxWarning}`);
+    }
     for (const h of result.hookResults) {
       if (h.error) {
         console.error(`   ⚠ Hook (${h.displayName}): ${h.error}`);

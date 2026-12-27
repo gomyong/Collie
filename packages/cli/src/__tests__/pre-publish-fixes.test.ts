@@ -339,4 +339,33 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
       env.cleanup();
     }
   });
+
+  it('A-4: init warns to install globally when invoked from an npx cache path', async () => {
+    const env = await createTempGitRepo({ 'src/app.ts': 'export const ok = 1;\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const npxRes = await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          collieCommand: '"/usr/local/bin/node" "/Users/dev/.npm/_npx/deadbeef/node_modules/@collie-dev/cli/dist/index.js"',
+          checkCommandOverride: null,
+        });
+        expect(npxRes.npxWarning).toBeDefined();
+        expect(npxRes.npxWarning).toContain('npm install -g @collie-dev/cli');
+
+        const normalRes = await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          collieCommand: '"/usr/local/bin/node" "/usr/local/lib/node_modules/@collie-dev/cli/dist/index.js"',
+          checkCommandOverride: null,
+        });
+        expect(normalRes.npxWarning).toBeUndefined();
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });
