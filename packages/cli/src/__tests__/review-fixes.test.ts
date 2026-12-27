@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -218,6 +218,74 @@ describe('Code Review Regression Suite', () => {
         const paths = (await findInitializedRepoPaths(env.repoDir))!;
         fs.writeFileSync(paths.configPath, '{bad json', 'utf8');
         expect(() => loadConfig(paths)).toThrow('Invalid JSON in');
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('reads delayed/concurrent hook stdin streams asynchronously without dropping payloads on EAGAIN', async () => {
+    const env = await createTempGitRepo({ 'src/a.ts': 'export const a = 1;\n' });
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          checkCommandOverride: null,
+        });
+
+        // Spawn 3 concurrent hook processes and write stdin AFTER a brief delay to exercise non-blocking pipes
+        const runDelayedHook = (idx: number) =>
+          new Promise<string>((resolve, reject) => {
+            const child = spawn(
+              process.execPath,
+              [CLI_DIST_ENTRY, 'hook', 'claude', '--phase', 'pre_prompt'],
+              {
+                cwd: env.repoDir,
+                env: {
+                  ...process.env,
+                  COLLIE_HOME: env.collieHome,
+                  COLLIE_USER_HOME: env.userHome,
+                },
+                stdio: ['pipe', 'pipe', 'pipe'],
+              },
+            );
+            let out = '';
+            child.stdout.on('data', (c: Buffer) => {
+              out += c.toString('utf8');
+            });
+            child.on('error', reject);
+            child.on('close', (code) => {
+              if (code !== 0) reject(new Error(`hook #${idx} exited ${code}`));
+              else resolve(out.trim());
+            });
+            setTimeout(() => {
+              child.stdin.end(
+                JSON.stringify({
+                  cwd: env.repoDir,
+                  hook_event_name: 'UserPromptSubmit',
+                  prompt: `delayed concurrent prompt #${idx}`,
+                }),
+              );
+            }, 40 + idx * 20);
+          });
+
+        const outputs = await Promise.all([runDelayedHook(0), runDelayedHook(1), runDelayedHook(2)]);
+        expect(outputs).toEqual(['{}', '{}', '{}']);
+
+        const paths = (await findInitializedRepoPaths(env.repoDir))!;
+        const db = CollieDb.open(paths);
+        try {
+          const intents = db
+            .listSnapshots(paths.worktreeId, { triggerSources: ['prompt'], limit: 10 })
+            .map((s) => s.intentSummary);
+          expect(intents).toContain('delayed concurrent prompt #0');
+          expect(intents).toContain('delayed concurrent prompt #1');
+          expect(intents).toContain('delayed concurrent prompt #2');
+        } finally {
+          db.close();
+        }
       });
     } finally {
       env.cleanup();
