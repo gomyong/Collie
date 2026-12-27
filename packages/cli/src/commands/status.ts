@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import type { SnapshotRecord } from '@collie-dev/shared';
 import { loadConfig } from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
@@ -82,7 +83,7 @@ const ERROR_LINE_PATTERN =
 
 export function extractKeyErrorLine(checkOutput: string | null): string | null {
   if (!checkOutput) return null;
-  const lines = checkOutput
+  const lines = stripVTControlCharacters(checkOutput)
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { initRepository } from '../commands/init.js';
 import { formatPrBriefMarkdown, generatePrBrief } from '../commands/pr-brief.js';
-import { getStatusReport } from '../commands/status.js';
+import { extractKeyErrorLine, getStatusReport } from '../commands/status.js';
 import { loadConfig } from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
 import { execGit } from '../git/exec.js';
@@ -416,8 +416,10 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
         expect(defaultMd).not.toContain('Recorded Prompt Checkpoints');
         expect(defaultMd).not.toContain('Ping');
 
-        // Commit subject @bob, link, and image MUST be neutralized
+        // Commit subject @bob, link, and image MUST be neutralized with zero-width space after @
         expect(defaultMd).not.toContain('@bob');
+        expect(defaultMd).not.toContain('&#64;bob');
+        expect(defaultMd).toContain('@&#8203;bob');
         expect(defaultMd).not.toContain('[doc](https://evil.test)');
         expect(defaultMd).not.toContain('![pic](https://evil.test/b.png)');
 
@@ -432,6 +434,9 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
         expect(withPromptsMd).toContain('Recorded Prompt Checkpoints');
         expect(withPromptsMd).not.toContain('@alice');
         expect(withPromptsMd).not.toContain('@org/team');
+        expect(withPromptsMd).not.toContain('&#64;');
+        expect(withPromptsMd).toContain('@&#8203;alice');
+        expect(withPromptsMd).toContain('@&#8203;org/team');
         expect(withPromptsMd).not.toContain('[link](https://evil.test)');
         expect(withPromptsMd).not.toContain('![img](https://evil.test/a.png)');
 
@@ -581,5 +586,12 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
     });
     const parsed = JSON.parse(out) as { mcpServers: { collie: { args: string[] } } };
     expect(parsed.mcpServers.collie.args).toContain('mcp');
+  });
+
+  it('strips ANSI VT control characters in extractKeyErrorLine before matching error lines', () => {
+    const rawOutput = "\u001b[31merror\u001b[0m TS2322: Type 'string' is not assignable to type 'number'\ndone";
+    const line = extractKeyErrorLine(rawOutput);
+    expect(line).toBe("error TS2322: Type 'string' is not assignable to type 'number'");
+    expect(line).not.toContain('\u001b');
   });
 });
