@@ -312,6 +312,8 @@ describe('Code Review Regression Suite', () => {
     );
 
     const cliFiles = packFiles('@collie-dev/cli');
+    expect(cliFiles).toContain('README.md');
+    expect(cliFiles).toContain('LICENSE');
     expect(cliFiles).toContain('dist/index.js');
     expect(cliFiles).toContain('dist/cli.js');
     expect(cliFiles).toContain('dist/mcp/server.js');
