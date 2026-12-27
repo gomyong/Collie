@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as p from '@clack/prompts';
@@ -322,6 +321,29 @@ program
     }
   });
 
+async function readStdinAsync(timeoutMs = 2_000): Promise<string> {
+  if (process.stdin.isTTY) return '';
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      process.stdin.pause();
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    const timer = setTimeout(done, timeoutMs);
+    timer.unref();
+    process.stdin.on('data', (chunk: Buffer | string) => {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+    });
+    process.stdin.once('end', done);
+    process.stdin.once('error', done);
+    process.stdin.resume();
+  });
+}
+
 program
   .command('hook')
   .description('Internal entrypoint invoked by AI agent lifecycle hooks (reads JSON from stdin)')
@@ -329,12 +351,7 @@ program
   .option('--phase <phase>', 'Hook phase hint (pre_prompt | post_turn)')
   .option('--sync-verify', 'Run post_turn check synchronously instead of detached')
   .action(async (adapter: string | undefined, opts: { phase?: string; syncVerify?: boolean }) => {
-    let rawStdin = '';
-    try {
-      rawStdin = fs.readFileSync(0, 'utf8');
-    } catch {
-      rawStdin = '';
-    }
+    const rawStdin = await readStdinAsync();
 
     const phaseHint =
       opts.phase === 'pre_prompt' || opts.phase === 'post_turn' ? opts.phase : undefined;
