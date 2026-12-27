@@ -36,7 +36,10 @@ function runCli(
 }
 
 describe('CLI UX improvements', () => {
-  it('suppresses noisy ExperimentalWarning: SQLite on CLI stderr', async () => {
+  it('keeps executable Node shebang on compiled dist/index.js and suppresses SQLite warning', async () => {
+    const entry = fs.readFileSync(CLI_DIST_ENTRY, 'utf8');
+    expect(entry.startsWith('#!/usr/bin/env node\n')).toBe(true);
+
     const res = await runCli(['--help'], process.cwd());
     expect(res.code).toBe(0);
     expect(res.stderr).not.toContain('ExperimentalWarning');
