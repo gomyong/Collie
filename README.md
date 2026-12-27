@@ -53,6 +53,17 @@ $ collie rewind
 * **Warns on stale staged changes:** Alerts you if `.git/index` still holds broken staged code.
 * **1-command undo:** Always captures a `pre_rewind` snapshot first—run `collie undo` to restore files and quarantined items back to pre-rewind state.
 
+#### 3. Optional MCP Server (`collie mcp`)
+Give AI coding agents direct read/checkpoint access without risking unintended rollbacks:
+
+```bash
+collie mcp --print-config
+```
+
+* Exposes `collie_status`, `collie_record_intent`, `collie_check`, and `collie_rewind` over stdio JSON-RPC (plus `collie://recent-failures` and `collie://status` resources).
+* **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits without explicit opt-in (`allowMcpRewind: true` + `confirm: true`).
+* **Inline failure memory:** Every tool response includes recent rewind failure notes (`recent_failures`) directly so agents do not repeat already-reverted mistakes.
+
 ---
 
 ### 🔒 Private & Zero-Footprint by Design
@@ -66,10 +77,11 @@ $ collie rewind
 
 ### 🗺 Roadmap
 
-* **Phase 1A (Now):** Editor hook capture (`B-1`) + core usability recovery (`A-1`, `A-2`, `A-3`) with TDD integration tests.
-* **Phase 1B:** File-level `git pull` protection (`AC-2`), outcome-based check inference (`AC-4`), `collie undo`, staged-index warnings, crash recovery, and survival gates (`C-1`~`C-5`).
-* **Phase 1C:** Real-user usability validation (`D-1`~`D-3`).
-* **Phase 2+:** MCP server (read/checkpoint-only by default, inline failure notes) & opt-in PR summary CLI (`collie pr-brief` via `gh`).
+* **Phase 1A (Done):** Editor hook capture (`B-1`) + core usability recovery (`A-1`, `A-2`, `A-3`) with TDD integration tests.
+* **Phase 1B (Done):** File-level `git pull` protection (`AC-2`), outcome-based check inference (`AC-4`), `collie undo`, staged-index warnings, crash recovery, and survival gates (`C-1`~`C-5`).
+* **Phase 1C (Pending):** Real-user usability validation (`D-1`~`D-3`).
+* **Phase 2 (Done):** Stdio MCP server (`collie mcp`, `allowMcpRewind: false` default, inline `recent_failures`, `AC-10`).
+* **Phase 3 (Next):** Opt-in PR summary CLI (`collie pr-brief` via `gh`, `AC-5`) & optional GitHub App.
 
 ---
 
