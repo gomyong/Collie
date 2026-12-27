@@ -48,7 +48,7 @@ function sanitizeMarkdownInline(text: string): string {
     .replace(/`/g, "'")
     .replace(
       /(^|[^\w])@([a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\/[a-zA-Z0-9_-]+)?)/g,
-      '$1&#64;$2',
+      '$1@&#8203;$2',
     )
     .replace(/(!?)\[/g, (_match, bang: string) => (bang ? '\\!\\[' : '\\['))
     .replace(/\]/g, '\\]')

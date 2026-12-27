@@ -416,8 +416,10 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
         expect(defaultMd).not.toContain('Recorded Prompt Checkpoints');
         expect(defaultMd).not.toContain('Ping');
 
-        // Commit subject @bob, link, and image MUST be neutralized
+        // Commit subject @bob, link, and image MUST be neutralized with zero-width space after @
         expect(defaultMd).not.toContain('@bob');
+        expect(defaultMd).not.toContain('&#64;bob');
+        expect(defaultMd).toContain('@&#8203;bob');
         expect(defaultMd).not.toContain('[doc](https://evil.test)');
         expect(defaultMd).not.toContain('![pic](https://evil.test/b.png)');
 
@@ -432,6 +434,9 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
         expect(withPromptsMd).toContain('Recorded Prompt Checkpoints');
         expect(withPromptsMd).not.toContain('@alice');
         expect(withPromptsMd).not.toContain('@org/team');
+        expect(withPromptsMd).not.toContain('&#64;');
+        expect(withPromptsMd).toContain('@&#8203;alice');
+        expect(withPromptsMd).toContain('@&#8203;org/team');
         expect(withPromptsMd).not.toContain('[link](https://evil.test)');
         expect(withPromptsMd).not.toContain('![img](https://evil.test/a.png)');
 
