@@ -169,6 +169,7 @@ export type McpRewindOutput =
       blockedByPolicy: boolean;
       reason: string;
       suggestedCommand: string;
+      suggestedNote: string | null;
       plan: {
         targetSnapshotId: number;
         targetIntent: string | null;
@@ -206,17 +207,15 @@ export async function mcpRewind(args?: {
     }
 
     const plan = await planRewind(paths, db, config, targetId);
-    const noteFlag = args?.note?.trim()
-      ? ` --note ${JSON.stringify(args.note.trim())}`
-      : '';
-    const suggestedCommand = `collie rewind --to ${plan.targetSnapshot.id}${noteFlag}`;
+    const suggestedCommand = `collie rewind --to ${plan.targetSnapshot.id}`;
+    const suggestedNote = args?.note?.trim() || null;
 
     // AC-10 safety guardrail: autonomous MCP rewind is OFF by default!
     const allowMcpRewind = config.allowMcpRewind === true;
     if (!allowMcpRewind || args?.confirm !== true) {
       const blockedByPolicy = !allowMcpRewind;
       const reason = blockedByPolicy
-        ? 'Autonomous MCP rewind is disabled by default (`allowMcpRewind: false`) so AI agents cannot overwrite human edits. Ask the user to run the suggested CLI command (or enable `allowMcpRewind: true` in config.json).'
+        ? 'Autonomous MCP rewind is disabled by default (`allowMcpRewind: false`) so AI agents cannot overwrite human edits via MCP. Ask the user to run the suggested CLI command (or enable `allowMcpRewind: true` in config.json).'
         : 'Dry-run preview only. Pass `confirm: true` after explicit user confirmation to execute the rewind.';
 
       return {
@@ -224,6 +223,7 @@ export async function mcpRewind(args?: {
         blockedByPolicy,
         reason,
         suggestedCommand,
+        suggestedNote,
         plan: {
           targetSnapshotId: plan.targetSnapshot.id,
           targetIntent: plan.targetSnapshot.intentSummary,

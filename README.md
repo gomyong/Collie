@@ -21,7 +21,8 @@ Collie captures your workspace automatically right before each AI prompt (via na
 Requires **Node.js 22.5+** (uses built-in `node:sqlite`, zero native C++ build overhead).
 
 ```bash
-npx @collie-dev/cli init
+npm install -g @collie-dev/cli
+collie init
 ```
 
 This enables Collie for the current repository (and every linked `git worktree` automatically) and installs non-blocking global lifecycle hooks in priority order:
@@ -61,16 +62,16 @@ collie mcp --print-config
 ```
 
 * Exposes `collie_status`, `collie_record_intent`, `collie_check`, and `collie_rewind` over stdio JSON-RPC (plus `collie://recent-failures` and `collie://status` resources).
-* **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits without explicit opt-in (`allowMcpRewind: true` + `confirm: true`).
+* **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits via MCP without explicit opt-in (`allowMcpRewind: true` + `confirm: true`). *(Note: agents with direct terminal access can still invoke CLI commands like `collie rewind`.)*
 * **Inline failure memory:** Every tool response includes recent rewind failure notes (`recent_failures`) directly so agents do not repeat already-reverted mistakes.
 
 #### 4. Opt-in PR Verification Brief (`collie pr-brief`)
 Share an honest, cryptographically matched verification summary without a GitHub App or admin permissions:
 
 ```bash
-collie pr-brief              # Preview Markdown locally on stdout
-collie pr-brief --no-prompts # Omit prompt checkpoints for public repos
-collie pr-brief --post       # Post comment via your own `gh` CLI
+collie pr-brief           # Preview Markdown locally on stdout (prompts omitted by default)
+collie pr-brief --prompts # Opt in to include recorded prompt checkpoints
+collie pr-brief --post    # Post comment via your own `gh` CLI
 ```
 
 * **Exact tree-hash matching (`AC-5`):** Marks a commit or staged tree `PASS (<check>)` **only** when its Git tree hash equals a completed `PASS` snapshot byte-for-byte. Partial staging or extra untracked files are honestly reported as `UNVERIFIED`.

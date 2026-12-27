@@ -15,6 +15,7 @@ import { saveManualCheckpoint } from './commands/save.js';
 import {
   formatRelativeTime,
   formatRewindPickerLabel,
+  formatSnapshotDetailLines,
   formatSnapshotTimelineLine,
   getStatusReport,
 } from './commands/status.js';
@@ -31,7 +32,6 @@ import {
 import { pruneSnapshots, writeWorkingTreeSnapshot } from './git/store.js';
 import { handleHookInvocation } from './hooks/handler.js';
 import { listHookAdapters } from './hooks/registry.js';
-import { startMcpServer } from './mcp/server.js';
 import { startFallbackWatcher } from './watcher/fs.js';
 import { runCheckForSnapshot } from './watcher/runner.js';
 
@@ -112,14 +112,20 @@ program
     if (result.inferredWarning) {
       console.log(`   ⚠ ${result.inferredWarning}`);
     }
+    if (result.npxWarning) {
+      console.log(`   ⚠ ${result.npxWarning}`);
+    }
     for (const h of result.hookResults) {
       if (h.error) {
         console.error(`   ⚠ Hook (${h.displayName}): ${h.error}`);
         continue;
       }
-      console.log(
-        `   Hook:    ${h.displayName} ${h.alreadyInstalled ? '(already installed)' : '✓ installed'} -> ${h.configPath}`,
-      );
+      const stateLabel = h.alreadyInstalled
+        ? '(already installed)'
+        : h.updated
+          ? '✓ updated'
+          : '✓ installed';
+      console.log(`   Hook:    ${h.displayName} ${stateLabel} -> ${h.configPath}`);
       if (h.notice) console.log(`            ℹ ${h.notice}`);
     }
   });
@@ -139,6 +145,9 @@ program
     }
     for (const snap of report.snapshots) {
       console.log(`  ${formatSnapshotTimelineLine(snap, report.hasConfiguredCheck)}`);
+      for (const detail of formatSnapshotDetailLines(snap)) {
+        console.log(`      ${detail}`);
+      }
     }
   });
 
@@ -320,8 +329,20 @@ program
     try {
       const undone = await executeUndo(paths, db);
       console.log(
-        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined).`,
+        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined, ${undone.quarantinedRecreatedFiles.length} moved to quarantine).`,
       );
+      if (undone.quarantinedRecreatedFiles.length > 0) {
+        console.log('  Moved rewind-recreated files to quarantine:');
+        for (const q of undone.quarantinedRecreatedFiles) {
+          console.log(`    - ${q.originalPath} -> ${q.quarantinePath}`);
+        }
+      }
+      if (undone.skippedModifiedRecreatedFiles.length > 0) {
+        console.log('  ⚠ Left modified file(s) in place (edited after rewind):');
+        for (const f of undone.skippedModifiedRecreatedFiles) {
+          console.log(`    - ${f}`);
+        }
+      }
     } finally {
       db.close();
     }
@@ -456,6 +477,7 @@ program
       console.log(JSON.stringify(snippet, null, 2));
       return;
     }
+    const { startMcpServer } = await import('./mcp/server.js');
     await startMcpServer(process.cwd());
   });
 
@@ -463,7 +485,8 @@ program
   .command('pr-brief')
   .description('Generate an honest, exact tree-hash verified PR summary (opt-in)')
   .option('--base <ref>', 'Base branch or commit ref (auto-detected by default)')
-  .option('--no-prompts', 'Omit recorded prompt checkpoints from the Markdown output')
+  .option('--no-prompts', 'Omit recorded prompt checkpoints (default)')
+  .option('--prompts', 'Include recorded prompt checkpoints in output (opt-in)', false)
   .option('--json', 'Print structured JSON report instead of Markdown')
   .option('--post', 'Post the generated brief as a PR comment via GitHub CLI (`gh`)')
   .option('--pr <number>', 'Target PR number when using --post')
@@ -481,11 +504,12 @@ program
       }
 
       try {
+        const includePrompts = opts.prompts === true;
         const report = await generatePrBrief({
           cwd: process.cwd(),
           base: opts.base,
+          includePrompts,
         });
-        const includePrompts = opts.prompts !== false;
         const markdown = formatPrBriefMarkdown(report, { includePrompts });
 
         if (opts.post) {

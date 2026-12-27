@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CollieConfig, SupportedAgent } from '@collie-dev/shared';
@@ -15,8 +16,15 @@ function quoteShellArg(arg: string): string {
 
 export function resolveDefaultCollieCommand(): string {
   const thisDir = path.dirname(fileURLToPath(import.meta.url));
-  const cliEntry = path.resolve(thisDir, '..', 'index.js');
+  const candidate = path.resolve(thisDir, '..', 'index.js');
+  const cliEntry = fs.existsSync(candidate)
+    ? candidate
+    : path.resolve(thisDir, '..', '..', 'dist', 'index.js');
   return `${quoteShellArg(process.execPath)} ${quoteShellArg(cliEntry)}`;
+}
+
+export function isNpxCacheCommand(commandOrPath: string): boolean {
+  return /(?:^|[\\/])_npx(?:[\\/]|$)/.test(commandOrPath);
 }
 
 export interface InitRepoOptions {
@@ -34,6 +42,7 @@ export interface InitRepoResult {
   paths: RepoPaths;
   config: CollieConfig;
   inferredWarning?: string;
+  npxWarning?: string;
   hookResults: HookInstallResult[];
   initialSnapshotId: number;
   baselineStatus: string;
@@ -68,10 +77,14 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
   });
   saveConfig(paths, config);
 
+  const collieCmd = options.collieCommand ?? resolveDefaultCollieCommand();
+  const npxWarning = isNpxCacheCommand(collieCmd)
+    ? 'Running from an npx cache path — cached hooks can break when npx clears its cache, and `collie` is not installed globally. Install globally with `npm install -g @collie-dev/cli` and re-run `collie init`.'
+    : undefined;
+
   const hookResults: HookInstallResult[] = [];
   if (options.installHooks !== false) {
     const homeDir = getUserHomeDir(options.homeDir);
-    const collieCmd = options.collieCommand ?? resolveDefaultCollieCommand();
     const targetAdapters = options.agents
       ? options.agents
           .map((a) => getHookAdapter(a))
@@ -110,6 +123,7 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
     paths,
     config,
     inferredWarning: inferred.warning,
+    npxWarning,
     hookResults,
     initialSnapshotId,
     baselineStatus,

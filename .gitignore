@@ -4,6 +4,8 @@ node_modules/
 # Build outputs
 dist/
 *.tsbuildinfo
+packages/cli/README.md
+packages/cli/LICENSE
 
 # Local Collie state
 .collie/

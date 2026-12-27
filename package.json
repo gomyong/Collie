@@ -15,7 +15,7 @@
     "typecheck": "npm run typecheck -w @collie-dev/shared && npm run typecheck -w @collie-dev/cli",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo"
+    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo packages/cli/README.md packages/cli/LICENSE"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

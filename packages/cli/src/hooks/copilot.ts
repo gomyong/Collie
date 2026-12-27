@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NormalizedHookEvent } from '@collie-dev/shared';
+import { evaluateHookPairHealth } from './command.js';
 import { readHookConfigJson } from './json-io.js';
-import type { HookAdapter, HookInstallResult } from './types.js';
+import type { HookAdapter, HookHealthStatus, HookInstallResult } from './types.js';
 
 interface CopilotHookCommand {
   type: 'command';
@@ -19,9 +20,68 @@ interface CopilotHooksFile {
 
 const COLLIE_MARKER = 'hook copilot';
 
-function hasCollieHook(list: CopilotHookCommand[] | undefined): boolean {
-  if (!Array.isArray(list)) return false;
-  return list.some((h) => typeof h.bash === 'string' && h.bash.includes(COLLIE_MARKER));
+function isCollieEntry(h: CopilotHookCommand): boolean {
+  return (
+    (typeof h.bash === 'string' && h.bash.includes(COLLIE_MARKER)) ||
+    (typeof h.powershell === 'string' && h.powershell.includes(COLLIE_MARKER))
+  );
+}
+
+function extractCollieCommands(list: CopilotHookCommand[] | undefined): string[] {
+  if (!Array.isArray(list)) return [];
+  const cmds: string[] = [];
+  for (const h of list) {
+    if (!isCollieEntry(h)) continue;
+    if (typeof h.bash === 'string') cmds.push(h.bash);
+    if (typeof h.powershell === 'string') cmds.push(h.powershell);
+  }
+  return cmds;
+}
+
+function upsertCollieHook(
+  list: CopilotHookCommand[] | undefined,
+  desiredCommand: string,
+): { list: CopilotHookCommand[]; changed: boolean; existed: boolean } {
+  const existing = Array.isArray(list) ? list : [];
+  let found = false;
+  let changed = false;
+  const next: CopilotHookCommand[] = [];
+
+  for (const item of existing) {
+    if (isCollieEntry(item)) {
+      if (!found) {
+        found = true;
+        if (item.bash !== desiredCommand || item.powershell !== desiredCommand) {
+          changed = true;
+          next.push({
+            ...item,
+            type: 'command',
+            bash: desiredCommand,
+            powershell: desiredCommand,
+            timeoutSec: item.timeoutSec ?? 10,
+          });
+        } else {
+          next.push(item);
+        }
+      } else {
+        changed = true;
+      }
+    } else {
+      next.push(item);
+    }
+  }
+
+  if (!found) {
+    next.push({
+      type: 'command',
+      bash: desiredCommand,
+      powershell: desiredCommand,
+      timeoutSec: 10,
+    });
+    changed = true;
+  }
+
+  return { list: next, changed, existed: found };
 }
 
 export const copilotHookAdapter: HookAdapter = {
@@ -37,10 +97,17 @@ export const copilotHookAdapter: HookAdapter = {
     return fs.existsSync(path.join(homeDir, '.copilot'));
   },
 
-  isInstalled(homeDir: string): boolean {
+  getHealth(homeDir: string): HookHealthStatus {
     const read = readHookConfigJson<CopilotHooksFile>(this.getConfigPath(homeDir));
-    if (!read.ok) return false;
-    return hasCollieHook(read.data.userPromptSubmit) && hasCollieHook(read.data.Stop);
+    if (!read.ok) return 'not_installed';
+    return evaluateHookPairHealth(
+      extractCollieCommands(read.data.userPromptSubmit),
+      extractCollieCommands(read.data.Stop),
+    );
+  },
+
+  isInstalled(homeDir: string): boolean {
+    return this.getHealth(homeDir) === 'installed';
   },
 
   install(homeDir: string, collieCommand: string): HookInstallResult {
@@ -58,10 +125,16 @@ export const copilotHookAdapter: HookAdapter = {
     }
     const data = read.data;
 
-    const hadPrompt = hasCollieHook(data.userPromptSubmit);
-    const hadStop = hasCollieHook(data.Stop);
+    const promptRes = upsertCollieHook(
+      data.userPromptSubmit,
+      `${collieCommand} hook copilot --phase pre_prompt`,
+    );
+    const stopRes = upsertCollieHook(
+      data.Stop,
+      `${collieCommand} hook copilot --phase post_turn`,
+    );
 
-    if (hadPrompt && hadStop) {
+    if (!promptRes.changed && !stopRes.changed) {
       return {
         agent: this.agent,
         displayName: this.displayName,
@@ -71,19 +144,8 @@ export const copilotHookAdapter: HookAdapter = {
       };
     }
 
-    if (!hadPrompt) {
-      const list = Array.isArray(data.userPromptSubmit) ? data.userPromptSubmit : [];
-      const cmd = `${collieCommand} hook copilot --phase pre_prompt`;
-      list.push({ type: 'command', bash: cmd, powershell: cmd, timeoutSec: 10 });
-      data.userPromptSubmit = list;
-    }
-
-    if (!hadStop) {
-      const list = Array.isArray(data.Stop) ? data.Stop : [];
-      const cmd = `${collieCommand} hook copilot --phase post_turn`;
-      list.push({ type: 'command', bash: cmd, powershell: cmd, timeoutSec: 10 });
-      data.Stop = list;
-    }
+    data.userPromptSubmit = promptRes.list;
+    data.Stop = stopRes.list;
 
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
@@ -94,6 +156,7 @@ export const copilotHookAdapter: HookAdapter = {
       configPath,
       installed: true,
       alreadyInstalled: false,
+      updated: promptRes.existed || stopRes.existed,
     };
   },
 

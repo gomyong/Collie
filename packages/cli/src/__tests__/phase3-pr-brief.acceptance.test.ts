@@ -247,11 +247,22 @@ describe('Phase 3 — PR Brief & Exact Tree-Hash Verification (AC-5)', () => {
           await execGit(['add', 'src/tax.ts'], { cwd: env.repoDir });
           await execGit(['commit', '-m', 'feat: round tax calculation'], { cwd: env.repoDir });
 
-          const brief = await generatePrBrief({ cwd: env.repoDir, base: 'main' });
+          // Default omits prompts; opt-in includePrompts includes sanitized prompt list
+          const defaultBrief = await generatePrBrief({ cwd: env.repoDir, base: 'main' });
+          expect(defaultBrief.promptIntents).toEqual([]);
+          const mdDefault = formatPrBriefMarkdown(defaultBrief);
+          expect(mdDefault).not.toContain('Recorded Prompt Checkpoints');
+          expect(mdDefault).not.toContain('rounding');
+
+          const brief = await generatePrBrief({
+            cwd: env.repoDir,
+            base: 'main',
+            includePrompts: true,
+          });
           expect(brief.rewindCount).toBe(1);
           expect(brief.promptIntents).toEqual(['Fix <script>alert(1)</script> & `tax` | rounding']);
 
-          const md = formatPrBriefMarkdown(brief);
+          const md = formatPrBriefMarkdown(brief, { includePrompts: true });
           expect(md.startsWith('<!-- collie-pr-brief -->')).toBe(true);
           expect(md).toContain('PASS (tsc)');
           expect(md).toContain('1 Collie rewind(s)');
@@ -265,7 +276,7 @@ describe('Phase 3 — PR Brief & Exact Tree-Hash Verification (AC-5)', () => {
           expect(md).not.toContain(env.repoDir);
           expect(md).not.toContain(env.collieHome);
 
-          // `--no-prompts` omits prompt section completely
+          // `--no-prompts` / includePrompts: false omits prompt section completely
           const mdNoPrompts = formatPrBriefMarkdown(brief, { includePrompts: false });
           expect(mdNoPrompts).not.toContain('Recorded Prompt Checkpoints');
           expect(mdNoPrompts).not.toContain('rounding');

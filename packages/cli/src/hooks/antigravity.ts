@@ -2,8 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NormalizedHookEvent } from '@collie-dev/shared';
+import { evaluateHookPairHealth } from './command.js';
 import { readHookConfigJson } from './json-io.js';
-import type { HookAdapter, HookInstallResult } from './types.js';
+import type { HookAdapter, HookHealthStatus, HookInstallResult } from './types.js';
 
 interface AntigravityHookEntry {
   enabled?: boolean;
@@ -16,16 +17,11 @@ type AntigravityHooksFile = Record<string, AntigravityHookEntry>;
 
 const HOOK_KEY = 'collie';
 
-function hasValidCollieEntry(data: AntigravityHooksFile): boolean {
-  const entry = data[HOOK_KEY];
-  return Boolean(
-    entry &&
-      entry.enabled !== false &&
-      Array.isArray(entry.PreInvocation) &&
-      entry.PreInvocation.length > 0 &&
-      Array.isArray(entry.Stop) &&
-      entry.Stop.length > 0,
-  );
+function extractCommands(
+  items: Array<{ type?: string; command: string; timeout?: number }> | undefined,
+): string[] {
+  if (!Array.isArray(items)) return [];
+  return items.map((h) => h.command).filter((c): c is string => typeof c === 'string' && c.length > 0);
 }
 
 export const antigravityHookAdapter: HookAdapter = {
@@ -44,9 +40,17 @@ export const antigravityHookAdapter: HookAdapter = {
     );
   },
 
-  isInstalled(homeDir: string): boolean {
+  getHealth(homeDir: string): HookHealthStatus {
     const read = readHookConfigJson<AntigravityHooksFile>(this.getConfigPath(homeDir));
-    return read.ok && hasValidCollieEntry(read.data);
+    if (!read.ok) return 'not_installed';
+    const entry = read.data[HOOK_KEY];
+    if (!entry) return 'not_installed';
+    if (entry.enabled === false) return 'broken';
+    return evaluateHookPairHealth(extractCommands(entry.PreInvocation), extractCommands(entry.Stop));
+  },
+
+  isInstalled(homeDir: string): boolean {
+    return this.getHealth(homeDir) === 'installed';
   },
 
   install(homeDir: string, collieCommand: string): HookInstallResult {
@@ -63,8 +67,21 @@ export const antigravityHookAdapter: HookAdapter = {
       };
     }
     const data = read.data;
+    const preCmd = `${collieCommand} hook antigravity --phase pre_prompt`;
+    const postCmd = `${collieCommand} hook antigravity --phase post_turn`;
 
-    if (hasValidCollieEntry(data)) {
+    const existing = data[HOOK_KEY];
+    const existingPre = extractCommands(existing?.PreInvocation);
+    const existingPost = extractCommands(existing?.Stop);
+    const alreadyMatches =
+      Boolean(existing) &&
+      existing!.enabled !== false &&
+      existingPre.length === 1 &&
+      existingPre[0] === preCmd &&
+      existingPost.length === 1 &&
+      existingPost[0] === postCmd;
+
+    if (alreadyMatches) {
       return {
         agent: this.agent,
         displayName: this.displayName,
@@ -75,18 +92,19 @@ export const antigravityHookAdapter: HookAdapter = {
     }
 
     data[HOOK_KEY] = {
+      ...(existing ?? {}),
       enabled: true,
       PreInvocation: [
         {
           type: 'command',
-          command: `${collieCommand} hook antigravity --phase pre_prompt`,
+          command: preCmd,
           timeout: 10,
         },
       ],
       Stop: [
         {
           type: 'command',
-          command: `${collieCommand} hook antigravity --phase post_turn`,
+          command: postCmd,
           timeout: 10,
         },
       ],
@@ -101,6 +119,7 @@ export const antigravityHookAdapter: HookAdapter = {
       configPath,
       installed: true,
       alreadyInstalled: false,
+      updated: Boolean(existing),
     };
   },
 

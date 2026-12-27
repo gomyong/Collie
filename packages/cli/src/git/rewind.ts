@@ -329,15 +329,6 @@ export async function executeRewind(
     forceNew: true,
   });
 
-  // 2. Write crash-recovery journal
-  const journal: RewindJournal = {
-    startedAt: new Date().toISOString(),
-    preRewindSnapshotId: preRewind.id,
-    targetSnapshotId: plan.targetSnapshot.id,
-    quarantinedFiles: [],
-  };
-  writeRewindJournal(paths, journal);
-
   const targetEntries = await listStoreTree(paths, plan.targetSnapshot.commitHash);
   const filesToWrite = [
     ...plan.filesToRestore,
@@ -345,9 +336,28 @@ export async function executeRewind(
     ...(options.includeCommitted ? plan.protectedCommittedFiles.map((f) => f.path) : []),
   ];
 
+  const plannedRecreatedFiles = filesToWrite.filter((relPath) => {
+    try {
+      fs.lstatSync(path.join(paths.repoRoot, relPath));
+      return false;
+    } catch {
+      return true;
+    }
+  });
+
+  // 2. Write crash-recovery journal BEFORE mutating any working-tree files
+  const journal: RewindJournal = {
+    startedAt: new Date().toISOString(),
+    preRewindSnapshotId: preRewind.id,
+    targetSnapshotId: plan.targetSnapshot.id,
+    quarantinedFiles: [],
+    recreatedFiles: plannedRecreatedFiles,
+  };
+  writeRewindJournal(paths, journal);
+
   const restoredFiles: string[] = [];
   const recreatedFiles: string[] = [];
-  const recreateSet = new Set(plan.filesToRecreate);
+  const recreateSet = new Set(plannedRecreatedFiles);
 
   for (let i = 0; i < filesToWrite.length; i += 1) {
     const relPath = filesToWrite[i]!;
@@ -409,6 +419,7 @@ export async function executeRewind(
     preRewindSnapshotId: preRewind.id,
     targetSnapshotId: plan.targetSnapshot.id,
     quarantinedFiles: [],
+    recreatedFiles,
     failureNote,
   });
 
@@ -523,6 +534,8 @@ export async function executeUndo(
   preRewindSnapshot: SnapshotRecord;
   restoredFiles: string[];
   restoredQuarantinedFiles: string[];
+  quarantinedRecreatedFiles: QuarantinedFile[];
+  skippedModifiedRecreatedFiles: string[];
 }> {
   // If a crash journal exists, roll back using that journal's pre_rewind snapshot!
   const journal = readRewindJournal(paths);
@@ -549,6 +562,38 @@ export async function executeUndo(
     }
   }
 
+  // Safely quarantine files that were recreated by rewind and remained unmodified since rewind;
+  // leave any user-modified files untouched and report them clearly (A-2).
+  const recreatedPaths = journal?.recreatedFiles ?? history?.recreatedFiles ?? [];
+  const targetSnapshotId = journal?.targetSnapshotId ?? history?.targetSnapshotId;
+  const targetSnap = targetSnapshotId ? db.getSnapshotById(targetSnapshotId) : null;
+  const targetEntries = targetSnap ? await listStoreTree(paths, targetSnap.commitHash) : new Map();
+
+  const quarantinedRecreatedFiles: QuarantinedFile[] = [];
+  const skippedModifiedRecreatedFiles: string[] = [];
+  let undoQuarantineDir: string | null = null;
+
+  for (const relPath of recreatedPaths) {
+    const absPath = path.join(paths.repoRoot, relPath);
+    try {
+      fs.lstatSync(absPath);
+    } catch {
+      // Not present in working tree (e.g. crash occurred before recreating it or user deleted it)
+      continue;
+    }
+
+    const currentHash = await hashWorkingFile(paths, relPath);
+    const expectedEntry = targetEntries.get(relPath);
+    if (expectedEntry && currentHash === expectedEntry.oid) {
+      undoQuarantineDir ??= path.join(paths.quarantineRoot, `undo_${Date.now()}`);
+      const dest = path.join(undoQuarantineDir, relPath);
+      moveFileSafe(absPath, dest);
+      quarantinedRecreatedFiles.push({ originalPath: relPath, quarantinePath: dest });
+    } else {
+      skippedModifiedRecreatedFiles.push(relPath);
+    }
+  }
+
   const quarantined = journal?.quarantinedFiles ?? history?.quarantinedFiles ?? [];
   const restoredQuarantinedFiles: string[] = [];
   for (const item of quarantined) {
@@ -568,5 +613,9 @@ export async function executeUndo(
     preRewindSnapshot: preSnap,
     restoredFiles: restoredFiles.sort(),
     restoredQuarantinedFiles: restoredQuarantinedFiles.sort(),
+    quarantinedRecreatedFiles: quarantinedRecreatedFiles.sort((a, b) =>
+      a.originalPath.localeCompare(b.originalPath),
+    ),
+    skippedModifiedRecreatedFiles: skippedModifiedRecreatedFiles.sort(),
   };
 }
