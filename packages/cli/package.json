@@ -15,7 +15,9 @@
   "dependencies": {
     "@clack/prompts": "^0.9.1",
     "@collie-dev/shared": "0.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "chokidar": "^4.0.3",
-    "commander": "^13.1.0"
+    "commander": "^13.1.0",
+    "zod": "^4.6.7"
   }
 }

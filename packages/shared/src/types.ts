@@ -57,6 +57,14 @@ export interface CollieConfig {
   maxAgeDays: number;
   /** Additional safety patterns excluded from untracked capture */
   excludePatterns: string[];
+  /** MCP autonomous rewind is OFF by default so AI cannot overwrite human edits */
+  allowMcpRewind: boolean;
+}
+
+export interface FailureNoteRecord {
+  snapshotId: number;
+  note: string;
+  createdAt: string;
 }
 
 export interface ProtectedCommitFile {

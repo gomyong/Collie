@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  FailureNoteRecord,
   QuarantinedFile,
   SnapshotRecord,
   TestStatus,
@@ -279,6 +280,41 @@ export class CollieDb {
     this.db
       .prepare('UPDATE snapshots SET failure_note = ?, rewound_from_id = COALESCE(?, rewound_from_id) WHERE id = ?')
       .run(note, rewoundFromId ?? null, id);
+  }
+
+  getRecentFailures(worktreeId: string, limit = 5): FailureNoteRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT target_snapshot_id AS snapshot_id, failure_note AS note, created_at
+         FROM rewind_history
+         WHERE worktree_id = ? AND failure_note IS NOT NULL AND TRIM(failure_note) != ''
+         UNION ALL
+         SELECT id AS snapshot_id, failure_note AS note, created_at
+         FROM snapshots
+         WHERE worktree_id = ? AND failure_note IS NOT NULL AND TRIM(failure_note) != ''
+         ORDER BY created_at DESC, snapshot_id DESC
+         LIMIT ?`,
+      )
+      .all(worktreeId, worktreeId, limit * 2) as unknown as Array<{
+      snapshot_id: number;
+      note: string;
+      created_at: string;
+    }>;
+
+    const seen = new Set<string>();
+    const results: FailureNoteRecord[] = [];
+    for (const row of rows) {
+      const key = `${row.snapshot_id}:${row.note}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({
+        snapshotId: row.snapshot_id,
+        note: row.note,
+        createdAt: row.created_at,
+      });
+      if (results.length >= limit) break;
+    }
+    return results;
   }
 
   recordRewind(input: {
