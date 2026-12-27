@@ -69,9 +69,9 @@ collie mcp --print-config
 Share an honest, cryptographically matched verification summary without a GitHub App or admin permissions:
 
 ```bash
-collie pr-brief              # Preview Markdown locally on stdout
-collie pr-brief --no-prompts # Omit prompt checkpoints for public repos
-collie pr-brief --post       # Post comment via your own `gh` CLI
+collie pr-brief           # Preview Markdown locally on stdout (prompts omitted by default)
+collie pr-brief --prompts # Opt in to include recorded prompt checkpoints
+collie pr-brief --post    # Post comment via your own `gh` CLI
 ```
 
 * **Exact tree-hash matching (`AC-5`):** Marks a commit or staged tree `PASS (<check>)` **only** when its Git tree hash equals a completed `PASS` snapshot byte-for-byte. Partial staging or extra untracked files are honestly reported as `UNVERIFIED`.

@@ -481,7 +481,8 @@ program
   .command('pr-brief')
   .description('Generate an honest, exact tree-hash verified PR summary (opt-in)')
   .option('--base <ref>', 'Base branch or commit ref (auto-detected by default)')
-  .option('--no-prompts', 'Omit recorded prompt checkpoints from the Markdown output')
+  .option('--no-prompts', 'Omit recorded prompt checkpoints (default)')
+  .option('--prompts', 'Include recorded prompt checkpoints in output (opt-in)', false)
   .option('--json', 'Print structured JSON report instead of Markdown')
   .option('--post', 'Post the generated brief as a PR comment via GitHub CLI (`gh`)')
   .option('--pr <number>', 'Target PR number when using --post')
@@ -499,11 +500,12 @@ program
       }
 
       try {
+        const includePrompts = opts.prompts === true;
         const report = await generatePrBrief({
           cwd: process.cwd(),
           base: opts.base,
+          includePrompts,
         });
-        const includePrompts = opts.prompts !== false;
         const markdown = formatPrBriefMarkdown(report, { includePrompts });
 
         if (opts.post) {

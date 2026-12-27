@@ -13,6 +13,7 @@ import { getHeadAndBranch } from '../git/store.js';
 export interface GeneratePrBriefOptions {
   cwd?: string;
   base?: string;
+  includePrompts?: boolean;
 }
 
 export interface FormatPrBriefOptions {
@@ -45,6 +46,12 @@ function sanitizeMarkdownInline(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/\|/g, '\\|')
     .replace(/`/g, "'")
+    .replace(
+      /(^|[^\w])@([a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\/[a-zA-Z0-9_-]+)?)/g,
+      '$1&#64;$2',
+    )
+    .replace(/(!?)\[/g, (_match, bang: string) => (bang ? '\\!\\[' : '\\['))
+    .replace(/\]/g, '\\]')
     .trim();
 }
 
@@ -266,7 +273,10 @@ export async function generatePrBrief(
       ...commits.map((c) => c.sha),
       headCommit,
     ];
-    const promptIntents = db.listBranchPromptIntents(paths.worktreeId, branch, relevantHeads, 15);
+    const promptIntents =
+      options.includePrompts === true
+        ? db.listBranchPromptIntents(paths.worktreeId, branch, relevantHeads, 15)
+        : [];
     const rewindCount = db.countRewindsForCommits(paths.worktreeId, branch, relevantHeads);
 
     const verifiedCommitCount = commits.filter((c) => c.verification.status === 'PASS').length;
@@ -303,7 +313,7 @@ export function formatPrBriefMarkdown(
   report: PrBriefReport,
   options: FormatPrBriefOptions = {},
 ): string {
-  const includePrompts = options.includePrompts !== false;
+  const includePrompts = options.includePrompts === true;
   const lines: string[] = [];
 
   lines.push('<!-- collie-pr-brief -->');

@@ -2,16 +2,23 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { initRepository } from '../commands/init.js';
+import { formatPrBriefMarkdown, generatePrBrief } from '../commands/pr-brief.js';
 import { getStatusReport } from '../commands/status.js';
 import { loadConfig } from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
+import { execGit } from '../git/exec.js';
 import { findInitializedRepoPaths } from '../git/paths.js';
 import { executeRewind, executeUndo } from '../git/rewind.js';
+import { captureSnapshot } from '../git/store.js';
 import { listHookAdapters } from '../hooks/registry.js';
 import { mcpRewind } from '../mcp/tools.js';
 import { createTempGitRepo, withIsolatedCollieEnv } from './helpers.js';
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const CLI_DIST_ENTRY = path.resolve(THIS_DIR, '../../dist/index.js');
 
 describe('Pre-Publish Review Fixes (v0.1.1)', () => {
   it('A-1: detects broken hook paths in status and repairs them in-place via init across all 5 adapters without duplicates or touching user hooks', async () => {
@@ -363,6 +370,96 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
           checkCommandOverride: null,
         });
         expect(normalRes.npxWarning).toBeUndefined();
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('B-1: pr-brief omits prompts by default (Markdown & JSON), supports --prompts/--no-prompts, and neutralizes @mentions, links, and images', async () => {
+    const env = await createTempGitRepo({ 'src/app.ts': 'export const ok = 1;\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          checkCommandOverride: null,
+        });
+        await execGit(['checkout', '-b', 'feat/b1-brief'], { cwd: env.repoDir });
+
+        const paths = (await findInitializedRepoPaths(env.repoDir))!;
+        const config = loadConfig(paths);
+        const db = CollieDb.open(paths);
+        try {
+          await captureSnapshot(paths, db, config, {
+            triggerSource: 'prompt',
+            intentSummary: 'Ping @alice and @org/team with [link](https://evil.test) and ![img](https://evil.test/a.png)',
+            forceNew: true,
+          });
+        } finally {
+          db.close();
+        }
+
+        fs.writeFileSync(path.join(env.repoDir, 'src/app.ts'), 'export const ok = 2;\n');
+        await execGit(['add', 'src/app.ts'], { cwd: env.repoDir });
+        await execGit(
+          ['commit', '-m', 'feat: notify @bob see [doc](https://evil.test) ![pic](https://evil.test/b.png)'],
+          { cwd: env.repoDir },
+        );
+
+        // 1. Default API & CLI omit prompts in BOTH Markdown and JSON
+        const defaultReport = await generatePrBrief({ cwd: env.repoDir, base: 'main' });
+        expect(defaultReport.promptIntents).toEqual([]);
+        const defaultMd = formatPrBriefMarkdown(defaultReport);
+        expect(defaultMd).not.toContain('Recorded Prompt Checkpoints');
+        expect(defaultMd).not.toContain('Ping');
+
+        // Commit subject @bob, link, and image MUST be neutralized
+        expect(defaultMd).not.toContain('@bob');
+        expect(defaultMd).not.toContain('[doc](https://evil.test)');
+        expect(defaultMd).not.toContain('![pic](https://evil.test/b.png)');
+
+        // 2. Opt-in includePrompts includes sanitized prompts
+        const withPromptsReport = await generatePrBrief({
+          cwd: env.repoDir,
+          base: 'main',
+          includePrompts: true,
+        });
+        expect(withPromptsReport.promptIntents).toHaveLength(1);
+        const withPromptsMd = formatPrBriefMarkdown(withPromptsReport, { includePrompts: true });
+        expect(withPromptsMd).toContain('Recorded Prompt Checkpoints');
+        expect(withPromptsMd).not.toContain('@alice');
+        expect(withPromptsMd).not.toContain('@org/team');
+        expect(withPromptsMd).not.toContain('[link](https://evil.test)');
+        expect(withPromptsMd).not.toContain('![img](https://evil.test/a.png)');
+
+        // 3. Compiled CLI flags: default (omitted), --prompts (included), --no-prompts (works & omitted), --json
+        const cliEnv = {
+          ...process.env,
+          COLLIE_HOME: env.collieHome,
+          COLLIE_USER_HOME: env.userHome,
+        };
+        const runBrief = (args: string[]) =>
+          execFileSync(process.execPath, [CLI_DIST_ENTRY, 'pr-brief', '--base', 'main', ...args], {
+            cwd: env.repoDir,
+            encoding: 'utf8',
+            env: cliEnv,
+          });
+
+        const cliDefaultJson = JSON.parse(runBrief(['--json'])) as { promptIntents: string[] };
+        expect(cliDefaultJson.promptIntents).toEqual([]);
+
+        const cliPromptsJson = JSON.parse(runBrief(['--prompts', '--json'])) as { promptIntents: string[] };
+        expect(cliPromptsJson.promptIntents).toHaveLength(1);
+
+        const cliNoPromptsJson = JSON.parse(runBrief(['--no-prompts', '--json'])) as { promptIntents: string[] };
+        expect(cliNoPromptsJson.promptIntents).toEqual([]);
+
+        expect(runBrief([])).not.toContain('Recorded Prompt Checkpoints');
+        expect(runBrief(['--prompts'])).toContain('Recorded Prompt Checkpoints');
+        expect(runBrief(['--no-prompts'])).not.toContain('Recorded Prompt Checkpoints');
       });
     } finally {
       env.cleanup();
