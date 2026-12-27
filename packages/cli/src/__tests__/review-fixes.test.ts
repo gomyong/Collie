@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -290,5 +290,40 @@ describe('Code Review Regression Suite', () => {
     } finally {
       env.cleanup();
     }
+  });
+
+  it('packs compiled dist/ for @collie-dev/shared and @collie-dev/cli without leaking src, tests, or sourcemaps', () => {
+    const repoRoot = path.resolve(THIS_DIR, '../../../..');
+    const packFiles = (workspace: string): string[] => {
+      const raw = execFileSync(
+        'npm',
+        ['pack', '-w', workspace, '--dry-run', '--json', '--ignore-scripts'],
+        { cwd: repoRoot, encoding: 'utf8' },
+      );
+      const parsed = JSON.parse(raw) as Array<{ files: Array<{ path: string }> }>;
+      return parsed[0]!.files.map((f) => f.path);
+    };
+
+    const sharedFiles = packFiles('@collie-dev/shared');
+    expect(sharedFiles).toContain('dist/index.js');
+    expect(sharedFiles).toContain('dist/index.d.ts');
+    expect(sharedFiles.some((f) => f.startsWith('src/') || f.endsWith('.map') || f === 'tsconfig.json')).toBe(
+      false,
+    );
+
+    const cliFiles = packFiles('@collie-dev/cli');
+    expect(cliFiles).toContain('dist/index.js');
+    expect(cliFiles).toContain('dist/cli.js');
+    expect(cliFiles).toContain('dist/mcp/server.js');
+    expect(cliFiles).toContain('dist/commands/pr-brief.js');
+    expect(
+      cliFiles.some(
+        (f) =>
+          f.startsWith('src/') ||
+          f.includes('__tests__') ||
+          f.endsWith('.map') ||
+          f === 'tsconfig.json',
+      ),
+    ).toBe(false);
   });
 });
