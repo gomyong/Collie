@@ -26,6 +26,7 @@ import {
 import { pruneSnapshots, writeWorkingTreeSnapshot } from './git/store.js';
 import { handleHookInvocation } from './hooks/handler.js';
 import { listHookAdapters } from './hooks/registry.js';
+import { startMcpServer } from './mcp/server.js';
 import { startFallbackWatcher } from './watcher/fs.js';
 import { runCheckForSnapshot } from './watcher/runner.js';
 
@@ -430,6 +431,27 @@ program
     };
     process.on('SIGINT', () => void shutdown());
     process.on('SIGTERM', () => void shutdown());
+  });
+
+program
+  .command('mcp')
+  .description('Start the Collie stdio MCP server (read/checkpoint-only by default)')
+  .option('--print-config', 'Print copy-pasteable MCP server JSON configuration and exit')
+  .action(async (opts: { printConfig?: boolean }) => {
+    if (opts.printConfig) {
+      const scriptPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'index.js');
+      const snippet = {
+        mcpServers: {
+          collie: {
+            command: process.execPath,
+            args: [scriptPath, 'mcp'],
+          },
+        },
+      };
+      console.log(JSON.stringify(snippet, null, 2));
+      return;
+    }
+    await startMcpServer(process.cwd());
   });
 
 program.parse();

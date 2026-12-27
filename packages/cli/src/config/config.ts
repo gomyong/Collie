@@ -26,6 +26,7 @@ export function createDefaultConfig(overrides?: Partial<CollieConfig>): CollieCo
     maxSnapshots: 1_000,
     maxAgeDays: 14,
     excludePatterns: [...DEFAULT_EXCLUDE_PATTERNS],
+    allowMcpRewind: false,
     ...overrides,
   };
 }
