@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,6 +10,7 @@ import { CollieDb } from '../db/sqlite.js';
 import { findInitializedRepoPaths } from '../git/paths.js';
 import { executeRewind, executeUndo } from '../git/rewind.js';
 import { listHookAdapters } from '../hooks/registry.js';
+import { mcpRewind } from '../mcp/tools.js';
 import { createTempGitRepo, withIsolatedCollieEnv } from './helpers.js';
 
 describe('Pre-Publish Review Fixes (v0.1.1)', () => {
@@ -288,6 +290,49 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
           expect(hist!.recreatedFiles).toEqual([]);
         } finally {
           migratedDb.close();
+        }
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('A-3: mcpRewind suggestedCommand never interpolates untrusted note text into shell commands', async () => {
+    const env = await createTempGitRepo({ 'src/app.ts': 'export const ok = 1;\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const initRes = await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          checkCommandOverride: null,
+        });
+
+        const payloads = [
+          'broke `touch PWNED_BT` helper',
+          'broke $(touch PWNED_SUB) helper',
+          `broke "double" and 'single' quotes`,
+        ];
+
+        for (const maliciousNote of payloads) {
+          const out = await mcpRewind({
+            cwd: env.repoDir,
+            targetId: initRes.initialSnapshotId,
+            note: maliciousNote,
+          });
+          expect(out.applied).toBe(false);
+          if (out.applied) continue;
+
+          expect(out.suggestedCommand).toBe(`collie rewind --to ${initRes.initialSnapshotId}`);
+          expect(out.suggestedNote).toBe(maliciousNote);
+
+          // Executing suggestedCommand in bash with a no-op collie stub MUST NOT trigger shell injection
+          execFileSync('bash', ['-c', `collie() { :; }; ${out.suggestedCommand}`], {
+            cwd: env.baseDir,
+          });
+          expect(fs.existsSync(path.join(env.baseDir, 'PWNED_BT'))).toBe(false);
+          expect(fs.existsSync(path.join(env.baseDir, 'PWNED_SUB'))).toBe(false);
         }
       });
     } finally {
