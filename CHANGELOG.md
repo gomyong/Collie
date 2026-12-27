@@ -3,6 +3,12 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-27
+
+### Fixed
+- **ANSI-colored `status` error extraction:** Strip ANSI VT control characters via Node's built-in `stripVTControlCharacters` before matching error lines in `extractKeyErrorLine`, preventing colored compiler diagnostics (e.g. `\u001b[31merror\u001b[0m TS2322`) from being skipped or leaking escape codes into output.
+- **GitHub `@mention` neutralization in `collie pr-brief`:** Replace `@<name>` with `@&#8203;<name>` (zero-width space after `@`) instead of `&#64;<name>` across both prompt checkpoints and commit subjects.
+
 ## [0.1.2] - 2026-12-27
 
 Pre-publish security, reliability, and usability fixes.

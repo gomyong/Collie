@@ -86,7 +86,7 @@ const program = new Command();
 program
   .name('collie')
   .description('Zero-ceremony pre-prompt snapshots, honest checks, and commit-free safe rewind')
-  .version('0.1.2');
+  .version('0.1.3');
 
 program
   .command('init')
