@@ -129,6 +129,8 @@ export class CollieDb {
         ON snapshots (worktree_id, test_status, id DESC);
       CREATE INDEX IF NOT EXISTS idx_snapshots_dedupe
         ON snapshots (worktree_id, dedupe_key);
+      CREATE INDEX IF NOT EXISTS idx_snapshots_tree_hash
+        ON snapshots (tree_hash, id DESC);
 
       CREATE TABLE IF NOT EXISTS rewind_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -396,5 +398,88 @@ export class CollieDb {
     if (ids.length === 0) return;
     const placeholders = ids.map(() => '?').join(', ');
     this.db.prepare(`DELETE FROM snapshots WHERE id IN (${placeholders})`).run(...ids);
+  }
+
+  /**
+   * AC-5: Finds the latest completed verification (`PASS` or `FAIL`) whose stored Git tree hash
+   * matches `treeHash` byte-for-byte. Ignores `STALE`, `PENDING`, and `UNVERIFIED` records.
+   */
+  findLatestCheckedSnapshotByTreeHash(treeHash: string): SnapshotRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM snapshots
+         WHERE tree_hash = ? AND test_status IN ('PASS', 'FAIL')
+         ORDER BY id DESC
+         LIMIT 1`,
+      )
+      .get(treeHash) as RawSnapshotRow | undefined;
+    return row ? mapSnapshotRow(row) : null;
+  }
+
+  hasAnyPassingSnapshot(worktreeId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 AS found FROM snapshots
+         WHERE worktree_id = ? AND test_status = 'PASS'
+         LIMIT 1`,
+      )
+      .get(worktreeId) as { found: number } | undefined;
+    return Boolean(row?.found);
+  }
+
+  listBranchPromptIntents(
+    worktreeId: string,
+    branch: string,
+    relevantHeadCommits: string[],
+    limit = 15,
+  ): string[] {
+    const headSet = [...new Set(relevantHeadCommits.filter(Boolean))];
+    if (headSet.length === 0) return [];
+    const placeholders = headSet.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare(
+        `SELECT intent_summary FROM snapshots
+         WHERE worktree_id = ?
+           AND branch = ?
+           AND trigger_source = 'prompt'
+           AND intent_summary IS NOT NULL
+           AND TRIM(intent_summary) != ''
+           AND head_commit IN (${placeholders})
+         ORDER BY id ASC`,
+      )
+      .all(worktreeId, branch, ...headSet) as unknown as Array<{ intent_summary: string }>;
+
+    const seen = new Set<string>();
+    const results: string[] = [];
+    for (const row of rows) {
+      const normalized = row.intent_summary.trim();
+      if (!normalized || seen.has(normalized)) continue;
+      seen.add(normalized);
+      results.push(normalized);
+      if (results.length >= limit) break;
+    }
+    return results;
+  }
+
+  countRewindsForCommits(
+    worktreeId: string,
+    branch: string,
+    relevantHeadCommits: string[],
+  ): number {
+    const headSet = [...new Set(relevantHeadCommits.filter(Boolean))];
+    if (headSet.length === 0) return 0;
+    const placeholders = headSet.map(() => '?').join(', ');
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt
+         FROM rewind_history rh
+         JOIN snapshots s ON s.id = rh.pre_rewind_snapshot_id
+         WHERE rh.worktree_id = ?
+           AND rh.undone = 0
+           AND s.branch = ?
+           AND s.head_commit IN (${placeholders})`,
+      )
+      .get(worktreeId, branch, ...headSet) as { cnt: number } | undefined;
+    return Number(row?.cnt ?? 0);
   }
 }

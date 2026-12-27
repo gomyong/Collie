@@ -5,6 +5,11 @@ import { Command } from 'commander';
 import type { SupportedAgent } from '@collie-dev/shared';
 import { loadConfig } from './config/config.js';
 import { initRepository } from './commands/init.js';
+import {
+  formatPrBriefMarkdown,
+  generatePrBrief,
+  postPrBriefWithGh,
+} from './commands/pr-brief.js';
 import { listRewindTimeline, selectDefaultRewindTarget } from './commands/rewind.js';
 import { saveManualCheckpoint } from './commands/save.js';
 import {
@@ -453,5 +458,60 @@ program
     }
     await startMcpServer(process.cwd());
   });
+
+program
+  .command('pr-brief')
+  .description('Generate an honest, exact tree-hash verified PR summary (opt-in)')
+  .option('--base <ref>', 'Base branch or commit ref (auto-detected by default)')
+  .option('--no-prompts', 'Omit recorded prompt checkpoints from the Markdown output')
+  .option('--json', 'Print structured JSON report instead of Markdown')
+  .option('--post', 'Post the generated brief as a PR comment via GitHub CLI (`gh`)')
+  .option('--pr <number>', 'Target PR number when using --post')
+  .action(
+    async (opts: {
+      base?: string;
+      prompts?: boolean;
+      json?: boolean;
+      post?: boolean;
+      pr?: string;
+    }) => {
+      if (opts.pr && !opts.post) {
+        console.error('--pr requires --post.');
+        process.exit(1);
+      }
+
+      try {
+        const report = await generatePrBrief({
+          cwd: process.cwd(),
+          base: opts.base,
+        });
+        const includePrompts = opts.prompts !== false;
+        const markdown = formatPrBriefMarkdown(report, { includePrompts });
+
+        if (opts.post) {
+          const posted = await postPrBriefWithGh(markdown, {
+            cwd: process.cwd(),
+            pr: opts.pr,
+          });
+          if (opts.json) {
+            console.log(JSON.stringify({ posted: true, output: posted.stdout, report }, null, 2));
+          } else {
+            console.log(posted.stdout || 'Posted Collie verification brief to PR.');
+          }
+          return;
+        }
+
+        if (opts.json) {
+          console.log(JSON.stringify(report, null, 2));
+          return;
+        }
+
+        process.stdout.write(markdown);
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exit(1);
+      }
+    },
+  );
 
 program.parse();

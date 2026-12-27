@@ -112,3 +112,49 @@ export interface RewindJournal {
   targetSnapshotId: number;
   quarantinedFiles: QuarantinedFile[];
 }
+
+export type ExactTreeVerificationStatus = 'PASS' | 'FAIL' | 'UNVERIFIED';
+
+export interface TreeVerificationResult {
+  treeHash: string | null;
+  status: ExactTreeVerificationStatus;
+  treeMatched: boolean;
+  checkLabel: string | null;
+  checkDurationMs: number | null;
+  verifiedAt: string | null;
+  reason: string;
+}
+
+export interface PrCommitSummary {
+  sha: string;
+  shortSha: string;
+  treeHash: string;
+  subject: string;
+  committedAt: string;
+  verification: TreeVerificationResult;
+}
+
+export interface PrChangedFileStat {
+  path: string;
+  additions: number | null;
+  deletions: number | null;
+}
+
+export interface PrBriefReport {
+  branch: string;
+  baseRef: string;
+  mergeBase: string | null;
+  headCommit: string;
+  headTreeHash: string;
+  commits: PrCommitSummary[];
+  verifiedCommitCount: number;
+  failedCommitCount: number;
+  unverifiedCommitCount: number;
+  staged: {
+    hasStagedChanges: boolean;
+    verification: TreeVerificationResult;
+  };
+  changedFiles: PrChangedFileStat[];
+  promptIntents: string[];
+  rewindCount: number;
+}
