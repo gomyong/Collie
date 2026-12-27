@@ -62,7 +62,7 @@ collie mcp --print-config
 ```
 
 * Exposes `collie_status`, `collie_record_intent`, `collie_check`, and `collie_rewind` over stdio JSON-RPC (plus `collie://recent-failures` and `collie://status` resources).
-* **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits without explicit opt-in (`allowMcpRewind: true` + `confirm: true`).
+* **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits via MCP without explicit opt-in (`allowMcpRewind: true` + `confirm: true`). *(Note: agents with direct terminal access can still invoke CLI commands like `collie rewind`.)*
 * **Inline failure memory:** Every tool response includes recent rewind failure notes (`recent_failures`) directly so agents do not repeat already-reverted mistakes.
 
 #### 4. Opt-in PR Verification Brief (`collie pr-brief`)
