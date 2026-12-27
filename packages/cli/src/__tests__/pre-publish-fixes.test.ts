@@ -536,4 +536,34 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
       env.cleanup();
     }
   });
+
+  it('B-3: temp git repos and bare remotes default to main regardless of user init.defaultBranch config', async () => {
+    const prevGlobal = process.env.GIT_CONFIG_GLOBAL;
+    const prevNoSystem = process.env.GIT_CONFIG_NOSYSTEM;
+    process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+
+    let env: Awaited<ReturnType<typeof createTempGitRepo>> | null = null;
+    try {
+      env = await createTempGitRepo({ 'src/a.ts': 'export const a = 1;\n' }, { withBareRemote: true });
+      const bareHead = (
+        await execGit(['symbolic-ref', 'HEAD'], { cwd: env.bareRemoteDir! })
+      ).stdout.trim();
+      expect(bareHead).toBe('refs/heads/main');
+
+      const cloneDir = path.join(env.baseDir, 'cloned');
+      await execGit(['clone', env.bareRemoteDir!, cloneDir], { cwd: env.baseDir });
+      const cloneBranch = (
+        await execGit(['symbolic-ref', '--short', 'HEAD'], { cwd: cloneDir })
+      ).stdout.trim();
+      expect(cloneBranch).toBe('main');
+      expect(fs.existsSync(path.join(cloneDir, 'src/a.ts'))).toBe(true);
+    } finally {
+      if (prevGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = prevGlobal;
+      if (prevNoSystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+      else process.env.GIT_CONFIG_NOSYSTEM = prevNoSystem;
+      env?.cleanup();
+    }
+  });
 });

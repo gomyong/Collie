@@ -40,7 +40,7 @@ export async function createTempGitRepo(
   let bareRemoteDir: string | undefined;
   if (opts?.withBareRemote) {
     bareRemoteDir = path.join(baseDir, 'remote.git');
-    await execGit(['init', '--bare', bareRemoteDir], { cwd: baseDir });
+    await execGit(['init', '--bare', '-b', 'main', bareRemoteDir], { cwd: baseDir });
     await execGit(['remote', 'add', 'origin', bareRemoteDir], { cwd: repoDir });
     await execGit(['push', '-u', 'origin', 'main'], { cwd: repoDir });
   }
