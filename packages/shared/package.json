@@ -1,6 +1,6 @@
 {
   "name": "@collie-dev/shared",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared types and Git trailer protocol for Collie",
   "license": "MIT",
   "repository": {

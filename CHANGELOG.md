@@ -3,6 +3,12 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-27
+
+### Fixed
+- **npm packaging (`@collie-dev/shared` & `@collie-dev/cli`):** Added `files: ["dist", "!dist/**/*.map"]`, `prepack`, `publishConfig.access: "public"`, `license`, `engines`, and `repository` metadata so published tarballs include compiled `dist/` outputs and exclude `src/`, tests, `tsconfig.json`, and sourcemaps (`@collie-dev/shared`: 5 files / 2.0 kB; `@collie-dev/cli`: 55 files / 42.8 kB).
+- **Test helper build exclusion:** Excluded `src/__tests__/**` in `packages/cli/tsconfig.json` so `dist/__tests__/` is never emitted, and added a packaging regression test to lock tarball contents.
+
 ## [0.1.0] - 2026-12-27
 
 Initial beta release covering Phase 1 (core snapshot engine, commit-free safe rewind, and global lifecycle hooks), Phase 2 (stdio MCP server), and Phase 3 (exact tree-hash PR verification briefs).
