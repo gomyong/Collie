@@ -15,6 +15,7 @@ import { saveManualCheckpoint } from './commands/save.js';
 import {
   formatRelativeTime,
   formatRewindPickerLabel,
+  formatSnapshotDetailLines,
   formatSnapshotTimelineLine,
   getStatusReport,
 } from './commands/status.js';
@@ -145,6 +146,9 @@ program
     }
     for (const snap of report.snapshots) {
       console.log(`  ${formatSnapshotTimelineLine(snap, report.hasConfiguredCheck)}`);
+      for (const detail of formatSnapshotDetailLines(snap)) {
+        console.log(`      ${detail}`);
+      }
     }
   });
 

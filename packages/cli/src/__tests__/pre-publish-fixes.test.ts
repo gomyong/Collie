@@ -465,4 +465,75 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
       env.cleanup();
     }
   });
+
+  it('B-2: status prints key error line for FAIL (or last line fallback) and rewind note, but never checkOutput for PASS', async () => {
+    const env = await createTempGitRepo({ 'src/app.ts': 'export const ok = 1;\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const initRes = await initRepository({
+          cwd: env.repoDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          checkCommandOverride: 'echo "PASS_NOISE_SHOULD_NOT_APPEAR"',
+          checkLabelOverride: 'check',
+        });
+
+        const paths = (await findInitializedRepoPaths(env.repoDir))!;
+        const config = loadConfig(paths);
+        const db = CollieDb.open(paths);
+        try {
+          // 1. Add failureNote on the PASS snapshot (as `rewind --note` does)
+          db.updateFailureNote(initRes.initialSnapshotId, 'Reverted broken tax rounding');
+
+          // 2. FAIL snapshot with explicit error line
+          fs.writeFileSync(path.join(env.repoDir, 'src/app.ts'), 'export const ok = 2;\n');
+          const { snapshot: failErr } = await captureSnapshot(paths, db, config, {
+            triggerSource: 'turn_end',
+            forceNew: true,
+          });
+          db.updateCheckResult(failErr.id, {
+            testStatus: 'FAIL',
+            checkCommand: 'tsc',
+            checkLabel: 'tsc',
+            checkDurationMs: 25,
+            checkOutput: 'Running typecheck...\nsrc/app.ts(1,14): error TS1005: Expected semicolon\ndone',
+          });
+
+          // 3. FAIL snapshot with no error keyword -> must fall back to last non-empty line
+          fs.writeFileSync(path.join(env.repoDir, 'src/app.ts'), 'export const ok = 3;\n');
+          const { snapshot: failFallback } = await captureSnapshot(paths, db, config, {
+            triggerSource: 'turn_end',
+            forceNew: true,
+          });
+          db.updateCheckResult(failFallback.id, {
+            testStatus: 'FAIL',
+            checkCommand: 'custom',
+            checkLabel: 'custom',
+            checkDurationMs: 12,
+            checkOutput: 'line one\nline two\nfinal diagnostic line\n\n',
+          });
+        } finally {
+          db.close();
+        }
+
+        const out = execFileSync(process.execPath, [CLI_DIST_ENTRY, 'status'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+
+        expect(out).toContain('error TS1005: Expected semicolon');
+        expect(out).toContain('final diagnostic line');
+        expect(out).toContain('Reverted broken tax rounding');
+        expect(out).not.toContain('PASS_NOISE_SHOULD_NOT_APPEAR');
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });

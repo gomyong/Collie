@@ -77,6 +77,36 @@ export function formatSnapshotTimelineLine(
   return `#${snap.id}  ${prefix}  ${filesPart}  [${formatCheckBadge(snap, hasConfiguredCheck)}]`;
 }
 
+const ERROR_LINE_PATTERN =
+  /\b(?:error|fail(?:ed|ure)?|syntaxerror|typeerror|referenceerror|exception|cannot|unexpected)\b|error\s+TS\d+:/i;
+
+export function extractKeyErrorLine(checkOutput: string | null): string | null {
+  if (!checkOutput) return null;
+  const lines = checkOutput
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return null;
+
+  const matched = lines.find((line) => ERROR_LINE_PATTERN.test(line));
+  return truncateText(matched ?? lines[lines.length - 1]!, 140);
+}
+
+export function formatSnapshotDetailLines(snap: SnapshotRecord): string[] {
+  const details: string[] = [];
+  if (snap.testStatus === 'FAIL') {
+    const errLine = extractKeyErrorLine(snap.checkOutput);
+    if (errLine) {
+      details.push(`↳ ${errLine}`);
+    }
+  }
+  if (snap.failureNote && snap.failureNote.trim().length > 0) {
+    const noteLine = snap.failureNote.replace(/\r?\n+/g, ' ').trim();
+    details.push(`note: ${truncateText(noteLine, 140)}`);
+  }
+  return details;
+}
+
 export function formatRewindPickerLabel(
   snap: SnapshotRecord,
   hasConfiguredCheck?: boolean,
