@@ -64,6 +64,18 @@ collie mcp --print-config
 * **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits without explicit opt-in (`allowMcpRewind: true` + `confirm: true`).
 * **Inline failure memory:** Every tool response includes recent rewind failure notes (`recent_failures`) directly so agents do not repeat already-reverted mistakes.
 
+#### 4. Opt-in PR Verification Brief (`collie pr-brief`)
+Share an honest, cryptographically matched verification summary without a GitHub App or admin permissions:
+
+```bash
+collie pr-brief              # Preview Markdown locally on stdout
+collie pr-brief --no-prompts # Omit prompt checkpoints for public repos
+collie pr-brief --post       # Post comment via your own `gh` CLI
+```
+
+* **Exact tree-hash matching (`AC-5`):** Marks a commit or staged tree `PASS (<check>)` **only** when its Git tree hash equals a completed `PASS` snapshot byte-for-byte. Partial staging or extra untracked files are honestly reported as `UNVERIFIED`.
+* **Teammate-safe & private:** Never leaks local snapshot IDs, local paths, raw rewind failure notes, or exaggerated `"SAFE"` labels.
+
 ---
 
 ### 🔒 Private & Zero-Footprint by Design
@@ -81,7 +93,8 @@ collie mcp --print-config
 * **Phase 1B (Done):** File-level `git pull` protection (`AC-2`), outcome-based check inference (`AC-4`), `collie undo`, staged-index warnings, crash recovery, and survival gates (`C-1`~`C-5`).
 * **Phase 1C (Pending):** Real-user usability validation (`D-1`~`D-3`).
 * **Phase 2 (Done):** Stdio MCP server (`collie mcp`, `allowMcpRewind: false` default, inline `recent_failures`, `AC-10`).
-* **Phase 3 (Next):** Opt-in PR summary CLI (`collie pr-brief` via `gh`, `AC-5`) & optional GitHub App.
+* **Phase 3 (Done):** Opt-in PR summary CLI (`collie pr-brief` with `AC-5` exact tree-hash verification and `gh` CLI posting).
+* **Next:** Real-user usability validation (`D-1`~`D-3`), `CHANGELOG.md` + `v0.1.0` tag, and optional GitHub App.
 
 ---
 
