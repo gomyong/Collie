@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { initRepository } from '../commands/init.js';
 import { formatPrBriefMarkdown, generatePrBrief } from '../commands/pr-brief.js';
-import { getStatusReport } from '../commands/status.js';
+import { extractKeyErrorLine, getStatusReport } from '../commands/status.js';
 import { loadConfig } from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
 import { execGit } from '../git/exec.js';
@@ -581,5 +581,12 @@ describe('Pre-Publish Review Fixes (v0.1.1)', () => {
     });
     const parsed = JSON.parse(out) as { mcpServers: { collie: { args: string[] } } };
     expect(parsed.mcpServers.collie.args).toContain('mcp');
+  });
+
+  it('strips ANSI VT control characters in extractKeyErrorLine before matching error lines', () => {
+    const rawOutput = "\u001b[31merror\u001b[0m TS2322: Type 'string' is not assignable to type 'number'\ndone";
+    const line = extractKeyErrorLine(rawOutput);
+    expect(line).toBe("error TS2322: Type 'string' is not assignable to type 'number'");
+    expect(line).not.toContain('\u001b');
   });
 });
