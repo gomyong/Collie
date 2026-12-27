@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NormalizedHookEvent } from '@collie-dev/shared';
+import { evaluateHookPairHealth } from './command.js';
 import { readHookConfigJson } from './json-io.js';
-import type { HookAdapter, HookInstallResult } from './types.js';
+import type { HookAdapter, HookHealthStatus, HookInstallResult } from './types.js';
 
 interface GrokCursorHookCommand {
   command: string;
@@ -20,9 +21,48 @@ interface GrokCursorHooksFile {
 
 const COLLIE_MARKER = 'hook grok-build';
 
-function hasCollieHook(list: GrokCursorHookCommand[] | undefined): boolean {
-  if (!Array.isArray(list)) return false;
-  return list.some((h) => typeof h.command === 'string' && h.command.includes(COLLIE_MARKER));
+function isCollieCommand(cmd: unknown): cmd is string {
+  return typeof cmd === 'string' && cmd.includes(COLLIE_MARKER);
+}
+
+function extractCollieCommands(list: GrokCursorHookCommand[] | undefined): string[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((h) => h.command).filter(isCollieCommand);
+}
+
+function upsertCollieHook(
+  list: GrokCursorHookCommand[] | undefined,
+  desiredCommand: string,
+): { list: GrokCursorHookCommand[]; changed: boolean; existed: boolean } {
+  const existing = Array.isArray(list) ? list : [];
+  let found = false;
+  let changed = false;
+  const next: GrokCursorHookCommand[] = [];
+
+  for (const item of existing) {
+    if (isCollieCommand(item.command)) {
+      if (!found) {
+        found = true;
+        if (item.command !== desiredCommand) {
+          changed = true;
+          next.push({ ...item, command: desiredCommand });
+        } else {
+          next.push(item);
+        }
+      } else {
+        changed = true;
+      }
+    } else {
+      next.push(item);
+    }
+  }
+
+  if (!found) {
+    next.push({ command: desiredCommand });
+    changed = true;
+  }
+
+  return { list: next, changed, existed: found };
 }
 
 export const grokBuildHookAdapter: HookAdapter = {
@@ -42,10 +82,17 @@ export const grokBuildHookAdapter: HookAdapter = {
     );
   },
 
-  isInstalled(homeDir: string): boolean {
+  getHealth(homeDir: string): HookHealthStatus {
     const read = readHookConfigJson<GrokCursorHooksFile>(this.getConfigPath(homeDir));
-    if (!read.ok) return false;
-    return hasCollieHook(read.data.hooks?.beforeSubmitPrompt) && hasCollieHook(read.data.hooks?.stop);
+    if (!read.ok) return 'not_installed';
+    return evaluateHookPairHealth(
+      extractCollieCommands(read.data.hooks?.beforeSubmitPrompt),
+      extractCollieCommands(read.data.hooks?.stop),
+    );
+  },
+
+  isInstalled(homeDir: string): boolean {
+    return this.getHealth(homeDir) === 'installed';
   },
 
   install(homeDir: string, collieCommand: string): HookInstallResult {
@@ -67,12 +114,19 @@ export const grokBuildHookAdapter: HookAdapter = {
     }
     const hooks = (data.hooks ??= {});
 
-    const hadPrompt = hasCollieHook(hooks.beforeSubmitPrompt);
-    const hadStop = hasCollieHook(hooks.stop);
     const cliNotice =
       'IDE mode fires hooks reliably; if using headless CLI mode where user hooks may not load, use `collie save` or `collie watch`.';
 
-    if (hadPrompt && hadStop) {
+    const promptRes = upsertCollieHook(
+      hooks.beforeSubmitPrompt,
+      `${collieCommand} hook grok-build --phase pre_prompt`,
+    );
+    const stopRes = upsertCollieHook(
+      hooks.stop,
+      `${collieCommand} hook grok-build --phase post_turn`,
+    );
+
+    if (!promptRes.changed && !stopRes.changed) {
       return {
         agent: this.agent,
         displayName: this.displayName,
@@ -83,17 +137,8 @@ export const grokBuildHookAdapter: HookAdapter = {
       };
     }
 
-    if (!hadPrompt) {
-      const list = Array.isArray(hooks.beforeSubmitPrompt) ? hooks.beforeSubmitPrompt : [];
-      list.push({ command: `${collieCommand} hook grok-build --phase pre_prompt` });
-      hooks.beforeSubmitPrompt = list;
-    }
-
-    if (!hadStop) {
-      const list = Array.isArray(hooks.stop) ? hooks.stop : [];
-      list.push({ command: `${collieCommand} hook grok-build --phase post_turn` });
-      hooks.stop = list;
-    }
+    hooks.beforeSubmitPrompt = promptRes.list;
+    hooks.stop = stopRes.list;
 
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
@@ -104,6 +149,7 @@ export const grokBuildHookAdapter: HookAdapter = {
       configPath,
       installed: true,
       alreadyInstalled: false,
+      updated: promptRes.existed || stopRes.existed,
       notice: cliNotice,
     };
   },

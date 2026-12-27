@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NormalizedHookEvent } from '@collie-dev/shared';
+import { evaluateHookPairHealth } from './command.js';
 import { readHookConfigJson } from './json-io.js';
-import type { HookAdapter, HookInstallResult } from './types.js';
+import type { HookAdapter, HookHealthStatus, HookInstallResult } from './types.js';
 
 interface ClaudeHookCommand {
   type: 'command';
@@ -26,13 +27,72 @@ interface ClaudeSettings {
 
 const COLLIE_MARKER = 'hook claude';
 
-function hasCollieHook(groups: ClaudeHookMatcherGroup[] | undefined): boolean {
-  if (!Array.isArray(groups)) return false;
-  return groups.some(
-    (g) =>
-      Array.isArray(g.hooks) &&
-      g.hooks.some((h) => typeof h.command === 'string' && h.command.includes(COLLIE_MARKER)),
-  );
+function isCollieCommand(cmd: unknown): cmd is string {
+  return typeof cmd === 'string' && cmd.includes(COLLIE_MARKER);
+}
+
+function extractCollieCommands(groups: ClaudeHookMatcherGroup[] | undefined): string[] {
+  if (!Array.isArray(groups)) return [];
+  const cmds: string[] = [];
+  for (const g of groups) {
+    if (!Array.isArray(g.hooks)) continue;
+    for (const h of g.hooks) {
+      if (isCollieCommand(h.command)) cmds.push(h.command);
+    }
+  }
+  return cmds;
+}
+
+function upsertCollieHook(
+  groups: ClaudeHookMatcherGroup[] | undefined,
+  desiredCommand: string,
+): { groups: ClaudeHookMatcherGroup[]; changed: boolean; existed: boolean } {
+  const list = Array.isArray(groups) ? groups : [];
+  let found = false;
+  let changed = false;
+  const nextGroups: ClaudeHookMatcherGroup[] = [];
+
+  for (const group of list) {
+    if (!Array.isArray(group.hooks)) {
+      nextGroups.push(group);
+      continue;
+    }
+    const nextHooks: ClaudeHookCommand[] = [];
+    for (const hook of group.hooks) {
+      if (isCollieCommand(hook.command)) {
+        if (!found) {
+          found = true;
+          if (hook.command !== desiredCommand) {
+            changed = true;
+            nextHooks.push({ ...hook, type: 'command', command: desiredCommand, timeout: hook.timeout ?? 10 });
+          } else {
+            nextHooks.push(hook);
+          }
+        } else {
+          // Drop duplicate Collie hook entry
+          changed = true;
+        }
+      } else {
+        nextHooks.push(hook);
+      }
+    }
+    if (nextHooks.length > 0) {
+      nextGroups.push({ ...group, hooks: nextHooks });
+    } else if (group.hooks.length > 0) {
+      // Group only held duplicate Collie hooks
+      changed = true;
+    }
+  }
+
+  if (!found) {
+    nextGroups.push({
+      matcher: '',
+      hooks: [{ type: 'command', command: desiredCommand, timeout: 10 }],
+    });
+    changed = true;
+  }
+
+  return { groups: nextGroups, changed, existed: found };
 }
 
 export const claudeHookAdapter: HookAdapter = {
@@ -48,12 +108,17 @@ export const claudeHookAdapter: HookAdapter = {
     return fs.existsSync(path.join(homeDir, '.claude'));
   },
 
-  isInstalled(homeDir: string): boolean {
+  getHealth(homeDir: string): HookHealthStatus {
     const read = readHookConfigJson<ClaudeSettings>(this.getConfigPath(homeDir));
-    if (!read.ok) return false;
-    return (
-      hasCollieHook(read.data.hooks?.UserPromptSubmit) && hasCollieHook(read.data.hooks?.Stop)
+    if (!read.ok) return 'not_installed';
+    return evaluateHookPairHealth(
+      extractCollieCommands(read.data.hooks?.UserPromptSubmit),
+      extractCollieCommands(read.data.hooks?.Stop),
     );
+  },
+
+  isInstalled(homeDir: string): boolean {
+    return this.getHealth(homeDir) === 'installed';
   },
 
   install(homeDir: string, collieCommand: string): HookInstallResult {
@@ -72,10 +137,16 @@ export const claudeHookAdapter: HookAdapter = {
     const settings = read.data;
     const hooks = (settings.hooks ??= {});
 
-    const hadPrompt = hasCollieHook(hooks.UserPromptSubmit);
-    const hadStop = hasCollieHook(hooks.Stop);
+    const promptRes = upsertCollieHook(
+      hooks.UserPromptSubmit,
+      `${collieCommand} hook claude --phase pre_prompt`,
+    );
+    const stopRes = upsertCollieHook(
+      hooks.Stop,
+      `${collieCommand} hook claude --phase post_turn`,
+    );
 
-    if (hadPrompt && hadStop) {
+    if (!promptRes.changed && !stopRes.changed) {
       return {
         agent: this.agent,
         displayName: this.displayName,
@@ -85,35 +156,8 @@ export const claudeHookAdapter: HookAdapter = {
       };
     }
 
-    if (!hadPrompt) {
-      const list = Array.isArray(hooks.UserPromptSubmit) ? hooks.UserPromptSubmit : [];
-      list.push({
-        matcher: '',
-        hooks: [
-          {
-            type: 'command',
-            command: `${collieCommand} hook claude --phase pre_prompt`,
-            timeout: 10,
-          },
-        ],
-      });
-      hooks.UserPromptSubmit = list;
-    }
-
-    if (!hadStop) {
-      const list = Array.isArray(hooks.Stop) ? hooks.Stop : [];
-      list.push({
-        matcher: '',
-        hooks: [
-          {
-            type: 'command',
-            command: `${collieCommand} hook claude --phase post_turn`,
-            timeout: 10,
-          },
-        ],
-      });
-      hooks.Stop = list;
-    }
+    hooks.UserPromptSubmit = promptRes.groups;
+    hooks.Stop = stopRes.groups;
 
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
@@ -124,6 +168,7 @@ export const claudeHookAdapter: HookAdapter = {
       configPath,
       installed: true,
       alreadyInstalled: false,
+      updated: promptRes.existed || stopRes.existed,
     };
   },
 

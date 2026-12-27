@@ -9,6 +9,7 @@ import { getUserHomeDir } from '../hooks/types.js';
 export interface StatusReport {
   healthLine: string;
   installedAgents: string[];
+  brokenAgents: string[];
   hasConfiguredCheck: boolean;
   hasUncapturedEdits: boolean;
   latestSnapshotId: number | null;
@@ -104,9 +105,17 @@ export async function getStatusReport(
 
   const config = loadConfig(paths);
   const homeDir = getUserHomeDir(opts?.homeDir);
-  const installedAgents = listHookAdapters()
-    .filter((a) => a.isInstalled(homeDir))
-    .map((a) => a.displayName);
+  const adapters = listHookAdapters();
+  const installedAgents: string[] = [];
+  const brokenAgents: string[] = [];
+  for (const adapter of adapters) {
+    const health = adapter.getHealth(homeDir);
+    if (health === 'installed') {
+      installedAgents.push(adapter.displayName);
+    } else if (health === 'broken') {
+      brokenAgents.push(adapter.displayName);
+    }
+  }
 
   const db = CollieDb.open(paths);
   try {
@@ -123,7 +132,11 @@ export async function getStatusReport(
     }
 
     const warnings: string[] = [];
-    if (installedAgents.length === 0) {
+    if (brokenAgents.length > 0) {
+      warnings.push(
+        `Broken hook(s): ${brokenAgents.join(', ')} — run 'collie init' to repair`,
+      );
+    } else if (installedAgents.length === 0) {
       warnings.push("No agent hooks active — run 'collie init' to enable auto-capture");
     }
     if (!latest) {
@@ -132,10 +145,11 @@ export async function getStatusReport(
       warnings.push(`Uncaptured local edits since #${latest.id}`);
     }
 
-    const hookSummary =
-      installedAgents.length > 0
-        ? `Hooks: ${installedAgents.map((n) => `${n} ✓`).join(', ')}`
-        : 'Hooks: none';
+    const hookParts = [
+      ...installedAgents.map((n) => `${n} ✓`),
+      ...brokenAgents.map((n) => `${n} ✗`),
+    ];
+    const hookSummary = hookParts.length > 0 ? `Hooks: ${hookParts.join(', ')}` : 'Hooks: none';
 
     const healthLine =
       warnings.length > 0 ? `⚠ ${warnings.join(' | ')} (${hookSummary})` : `✓ ${hookSummary} | Working tree synced with #${latest!.id}`;
@@ -143,6 +157,7 @@ export async function getStatusReport(
     return {
       healthLine,
       installedAgents,
+      brokenAgents,
       hasConfiguredCheck: Boolean(config.checkCommand),
       hasUncapturedEdits,
       latestSnapshotId: latest?.id ?? null,

@@ -117,9 +117,12 @@ program
         console.error(`   ⚠ Hook (${h.displayName}): ${h.error}`);
         continue;
       }
-      console.log(
-        `   Hook:    ${h.displayName} ${h.alreadyInstalled ? '(already installed)' : '✓ installed'} -> ${h.configPath}`,
-      );
+      const stateLabel = h.alreadyInstalled
+        ? '(already installed)'
+        : h.updated
+          ? '✓ updated'
+          : '✓ installed';
+      console.log(`   Hook:    ${h.displayName} ${stateLabel} -> ${h.configPath}`);
       if (h.notice) console.log(`            ℹ ${h.notice}`);
     }
   });

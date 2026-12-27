@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { initRepository } from '../commands/init.js';
+import { initRepository, resolveDefaultCollieCommand } from '../commands/init.js';
 import { saveManualCheckpoint } from '../commands/save.js';
 import { getStatusReport } from '../commands/status.js';
 import { inferCheckCommand, loadConfig } from '../config/config.js';
@@ -75,8 +75,8 @@ describe('Stage 1B — Agent Adapters, File-Level Protection, Accurate Checks & 
         const cursorJson = fs.readFileSync(grokBuildHookAdapter.getConfigPath(env.userHome), 'utf8');
         expect(cursorJson).toContain('echo user-cursor');
 
-        // Re-running install must be idempotent
-        const secondInstall = grokBuildHookAdapter.install(env.userHome, 'collie');
+        // Re-running install with the same command must be idempotent
+        const secondInstall = grokBuildHookAdapter.install(env.userHome, resolveDefaultCollieCommand());
         expect(secondInstall.alreadyInstalled).toBe(true);
 
         // Trigger all 3 adapters' pre-prompt hooks

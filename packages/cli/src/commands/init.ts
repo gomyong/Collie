@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CollieConfig, SupportedAgent } from '@collie-dev/shared';
@@ -15,7 +16,10 @@ function quoteShellArg(arg: string): string {
 
 export function resolveDefaultCollieCommand(): string {
   const thisDir = path.dirname(fileURLToPath(import.meta.url));
-  const cliEntry = path.resolve(thisDir, '..', 'index.js');
+  const candidate = path.resolve(thisDir, '..', 'index.js');
+  const cliEntry = fs.existsSync(candidate)
+    ? candidate
+    : path.resolve(thisDir, '..', '..', 'dist', 'index.js');
   return `${quoteShellArg(process.execPath)} ${quoteShellArg(cliEntry)}`;
 }
 
