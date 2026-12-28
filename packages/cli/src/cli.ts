@@ -4,7 +4,8 @@ import * as p from '@clack/prompts';
 import { Command } from 'commander';
 import type { SupportedAgent } from '@collie-dev/shared';
 import { loadConfig } from './config/config.js';
-import { initRepository } from './commands/init.js';
+import { initRepository, prepareNonGitDirForInit } from './commands/init.js';
+import { promptMainMenu, shouldShowInteractiveMenu } from './commands/menu.js';
 import {
   formatPrBriefMarkdown,
   generatePrBrief,
@@ -32,6 +33,7 @@ import {
 import { pruneSnapshots, writeWorkingTreeSnapshot } from './git/store.js';
 import { handleHookInvocation } from './hooks/handler.js';
 import { listHookAdapters } from './hooks/registry.js';
+import { detectLocale, getMessages } from './i18n/messages.js';
 import { startFallbackWatcher } from './watcher/fs.js';
 import { runCheckForSnapshot } from './watcher/runner.js';
 
@@ -86,7 +88,7 @@ const program = new Command();
 program
   .name('collie')
   .description('Zero-ceremony pre-prompt snapshots, honest checks, and commit-free safe rewind')
-  .version('0.1.3');
+  .version('0.2.0');
 
 program
   .command('init')
@@ -95,19 +97,73 @@ program
   .option('--agents <list>', 'Comma-separated agents to configure (claude,antigravity,codex,copilot,grok-build)')
   .option('--no-check', 'Skip initial baseline check run')
   .action(async (opts: { hooks: boolean; agents?: string; check: boolean }) => {
+    const msg = getMessages(detectLocale());
     const agents = opts.agents ? parseAgentsList(opts.agents) : undefined;
+    const isInteractive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+    const prep = await prepareNonGitDirForInit({
+      cwd: process.cwd(),
+      confirmGitInit: isInteractive
+        ? async () => {
+            const ok = await p.confirm({ message: msg.initNotGitPrompt, initialValue: true });
+            return !p.isCancel(ok) && ok === true;
+          }
+        : undefined,
+      confirmGitignore: isInteractive
+        ? async () => {
+            const ok = await p.confirm({ message: msg.initGitignorePrompt, initialValue: true });
+            return !p.isCancel(ok) && ok === true;
+          }
+        : undefined,
+    });
+
+    if (prep.status === 'blocked_home') {
+      console.error(msg.initHomeDirBlocked);
+      process.exit(1);
+    }
+    if (prep.status === 'declined') {
+      console.error(msg.initNotGitDeclined);
+      process.exit(1);
+    }
+    if (prep.status === 'initialized_git') {
+      console.log(msg.initGitCreated);
+      if (prep.createdGitignore) {
+        console.log(msg.initGitignoreCreated);
+      }
+    }
 
     const result = await initRepository({
       cwd: process.cwd(),
       installHooks: opts.hooks,
       agents,
       runBaselineCheck: opts.check,
+      selectSuggestedCheck: isInteractive
+        ? async (candidates) => {
+            const picked = await p.select<string>({
+              message: msg.initSelectCheckPrompt,
+              options: [
+                ...candidates.map((c) => ({
+                  value: c.command,
+                  label: `${c.command}`,
+                  hint: c.label,
+                })),
+                { value: '__skip__', label: msg.initSelectCheckSkip },
+              ],
+            });
+            if (p.isCancel(picked) || picked === '__skip__') {
+              return null;
+            }
+            return candidates.find((c) => c.command === picked) ?? null;
+          }
+        : undefined,
     });
 
-    console.log(`🐕 Collie initialized (repo id: ${result.paths.repoId})`);
-    console.log(`   Storage: ${result.paths.repoDataDir}`);
+    console.log(msg.initDone(result.paths.repoId));
+    console.log(msg.initStorage(result.paths.repoDataDir));
     console.log(
-      `   Check:   ${result.config.checkCommand ? `${result.config.checkCommand} (${result.baselineStatus})` : 'No check'}`,
+      result.config.checkCommand
+        ? msg.initCheck(result.config.checkCommand, result.baselineStatus)
+        : `   ℹ ${msg.noCheckNotice}`,
     );
     if (result.inferredWarning) {
       console.log(`   ⚠ ${result.inferredWarning}`);
@@ -121,13 +177,14 @@ program
         continue;
       }
       const stateLabel = h.alreadyInstalled
-        ? '(already installed)'
+        ? msg.hookAlreadyInstalled
         : h.updated
-          ? '✓ updated'
-          : '✓ installed';
+          ? msg.hookUpdated
+          : msg.hookInstalled;
       console.log(`   Hook:    ${h.displayName} ${stateLabel} -> ${h.configPath}`);
       if (h.notice) console.log(`            ℹ ${h.notice}`);
     }
+    console.log(msg.initNextStep);
   });
 
 program
@@ -135,12 +192,23 @@ program
   .description('Show hook health and recent pre-prompt / verified snapshots')
   .option('-n, --limit <count>', 'Maximum snapshots to display', '15')
   .action(async (opts: { limit: string }) => {
+    const locale = detectLocale();
+    const msg = getMessages(locale);
     const limit = parseStrictPositiveInt(opts.limit, '--limit');
-    const report = await getStatusReport(process.cwd(), { limit });
+    let report;
+    try {
+      report = await getStatusReport(process.cwd(), { limit, locale });
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
     console.log(report.healthLine);
+    if (!report.hasConfiguredCheck) {
+      console.log(`ℹ ${msg.noCheckNotice}`);
+    }
     console.log('');
     if (report.snapshots.length === 0) {
-      console.log('No snapshots yet.');
+      console.log(msg.statusNoSnapshots);
       return;
     }
     for (const snap of report.snapshots) {
@@ -149,6 +217,8 @@ program
         console.log(`      ${detail}`);
       }
     }
+    console.log('');
+    console.log(msg.statusNextTip);
   });
 
 program
@@ -158,11 +228,24 @@ program
   .argument('[label]', 'Short description of the current checkpoint')
   .option('--no-check', 'Capture snapshot without running the check command')
   .action(async (label: string | undefined, opts: { check: boolean }) => {
-    const { snapshot } = await saveManualCheckpoint(process.cwd(), {
-      label,
-      runCheck: opts.check,
-    });
-    console.log(`Saved snapshot ${formatSnapshotTimelineLine(snapshot)}`);
+    const msg = getMessages(detectLocale());
+    try {
+      const { snapshot } = await saveManualCheckpoint(process.cwd(), {
+        label,
+        runCheck: opts.check,
+      });
+      console.log(msg.saveDone(formatSnapshotTimelineLine(snapshot)));
+      console.log(msg.saveNextStep);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      if (text.includes('not initialized')) {
+        console.error(msg.notInitialized);
+      } else {
+        console.error(text);
+        console.error(msg.unexpectedErrorNext);
+      }
+      process.exit(1);
+    }
   });
 
 program
@@ -181,9 +264,10 @@ program
       includeCommitted?: boolean;
       recheck: boolean;
     }) => {
+      const msg = getMessages(detectLocale());
       const paths = await findInitializedRepoPaths(process.cwd());
       if (!paths) {
-        console.error('Collie is not initialized in this repository. Run `collie init` first.');
+        console.error(msg.notInitialized);
         process.exit(1);
       }
 
@@ -193,9 +277,13 @@ program
         const journal = readRewindJournal(paths);
         if (journal) {
           console.log(
-            `⚠ Detected interrupted rewind from ${journal.startedAt} (pre_rewind #${journal.preRewindSnapshotId} -> target #${journal.targetSnapshotId}).`,
+            msg.rewindInterrupted(
+              journal.startedAt,
+              journal.preRewindSnapshotId,
+              journal.targetSnapshotId,
+            ),
           );
-          console.log('  Run `collie undo` to roll back cleanly, or proceed to complete restoration.');
+          console.log(msg.rewindInterruptedNext);
         }
 
         let targetId: number | null =
@@ -206,14 +294,14 @@ program
           const choices = promptCheckpoints.length > 0 ? promptCheckpoints : allCheckpoints;
 
           if (choices.length === 0) {
-            console.log('No snapshots available to rewind.');
+            console.log(msg.rewindNoSnapshots);
             return;
           }
 
           if (!opts.dryRun && process.stdin.isTTY && process.stdout.isTTY) {
             const hasCheck = Boolean(config.checkCommand);
             const picked = await p.select({
-              message: 'Which moment do you want to return to?',
+              message: msg.rewindPromptPick,
               options: choices.map((snap) => ({
                 value: snap.id,
                 label: formatRewindPickerLabel(snap, hasCheck),
@@ -221,7 +309,7 @@ program
               })),
             });
             if (p.isCancel(picked)) {
-              p.cancel('Rewind cancelled.');
+              p.cancel(msg.rewindCancelled);
               return;
             }
             targetId = picked;
@@ -233,24 +321,24 @@ program
         }
 
         if (!targetId) {
-          console.error('Could not determine a target snapshot.');
+          console.error(msg.rewindNoSnapshots);
           process.exit(1);
         }
 
         const plan = await planRewind(paths, db, config, targetId);
 
         if (opts.dryRun) {
-          console.log(`Dry-run rewind to #${plan.targetSnapshot.id}:`);
-          console.log(`  Files to restore:   ${plan.filesToRestore.join(', ') || '(none)'}`);
-          console.log(`  Files to recreate:  ${plan.filesToRecreate.join(', ') || '(none)'}`);
+          console.log(msg.rewindDryRunHeader(plan.targetSnapshot.id));
+          console.log(msg.rewindDryRunRestore(plan.filesToRestore.join(', ') || '(none)'));
+          console.log(msg.rewindDryRunRecreate(plan.filesToRecreate.join(', ') || '(none)'));
           if (plan.protectedCommittedFiles.length > 0) {
-            console.log('  Protected (modified in commits after snapshot):');
+            console.log(msg.rewindDryRunProtected);
             for (const f of plan.protectedCommittedFiles) {
               console.log(`    - ${f.path} (${f.commitSha.slice(0, 7)} by ${f.commitAuthor}: ${f.commitSubject})`);
             }
           }
           if (plan.newerUntrackedFiles.length > 0) {
-            console.log(`  Newer untracked (preserved): ${plan.newerUntrackedFiles.join(', ')}`);
+            console.log(msg.rewindDryRunUntracked(plan.newerUntrackedFiles.join(', ')));
           }
           return;
         }
@@ -263,53 +351,59 @@ program
         });
 
         console.log(
-          `✓ Restored ${result.restoredFiles.length + result.recreatedFiles.length} file(s) from #${result.targetSnapshot.id} (no Git commits created).`,
+          msg.rewindDone(
+            result.restoredFiles.length + result.recreatedFiles.length,
+            result.targetSnapshot.id,
+          ),
         );
 
         if (result.skippedCommittedFiles.length > 0) {
-          console.log('ℹ Skipped files modified in commits after that snapshot:');
+          console.log(msg.rewindSkippedCommitted);
           for (const f of result.skippedCommittedFiles) {
             console.log(`  - ${f.path} (${f.commitSha.slice(0, 7)} by ${f.commitAuthor}: ${f.commitSubject})`);
           }
-          console.log('  Pass --include-committed if you intentionally want to restore their working-tree contents.');
+          console.log(msg.rewindSkippedCommittedNext);
         }
 
         if (result.staleStagedFiles.length > 0) {
-          console.log(
-            `⚠ Staged changes in .git/index still hold an older/broken version of: ${result.staleStagedFiles.join(', ')}`,
-          );
-          console.log(`  Run: git reset HEAD -- ${result.staleStagedFiles.join(' ')}`);
+          console.log(msg.rewindStaleStaged(result.staleStagedFiles.join(', ')));
+          console.log(msg.rewindStaleStagedNext(result.staleStagedFiles.join(' ')));
         }
 
         if (result.recheckStatus) {
-          console.log(`Recheck: ${result.recheckStatus}`);
+          console.log(msg.rewindRecheck(result.recheckStatus));
           if (result.recheckStatus === 'FAIL' && result.preservedUntrackedFiles.length > 0) {
             const { suspects, others } = identifySuspectUntrackedFiles(
               result.recheckOutput,
               result.preservedUntrackedFiles,
             );
             const candidates = suspects.length > 0 ? suspects : result.preservedUntrackedFiles;
-            console.log(`⚠ Newer untracked files may be causing the failure: ${candidates.join(', ')}`);
+            console.log(msg.rewindSuspectNewFiles(candidates.join(', ')));
             if (others.length > 0) {
-              console.log(`  Unrelated newer files will stay untouched: ${others.join(', ')}`);
+              console.log(msg.rewindUnrelatedFiles(others.join(', ')));
             }
 
             if (process.stdin.isTTY && process.stdout.isTTY) {
               const confirm = await p.confirm({
-                message: `Move ${candidates.join(', ')} to reversible quarantine and recheck?`,
+                message: msg.rewindQuarantineConfirm(candidates.join(', ')),
                 initialValue: true,
               });
               if (!p.isCancel(confirm) && confirm) {
                 const qRes = await quarantineUntrackedFiles(paths, db, config, rewindId, candidates);
                 console.log(
-                  `✓ Quarantined ${qRes.quarantinedFiles.map((q) => q.originalPath).join(', ')} -> Recheck: ${qRes.recheckStatus ?? 'DONE'}`,
+                  msg.rewindQuarantinedDone(
+                    qRes.quarantinedFiles.map((q) => q.originalPath).join(', '),
+                    qRes.recheckStatus ?? 'DONE',
+                  ),
                 );
               }
             }
           }
+        } else if (!config.checkCommand) {
+          console.log(`ℹ ${msg.noCheckNotice}`);
         }
 
-        console.log('Undo anytime with: collie undo');
+        console.log(msg.rewindUndoHint);
       } finally {
         db.close();
       }
@@ -320,29 +414,56 @@ program
   .command('undo')
   .description('Undo the most recent rewind (restores pre_rewind snapshot and any quarantined files)')
   .action(async () => {
+    const msg = getMessages(detectLocale());
     const paths = await findInitializedRepoPaths(process.cwd());
     if (!paths) {
-      console.error('Collie is not initialized in this repository.');
+      console.error(msg.notInitialized);
       process.exit(1);
     }
     const db = CollieDb.open(paths);
     try {
-      const undone = await executeUndo(paths, db);
+      const undone = await executeUndo(paths, db, loadConfig(paths));
       console.log(
-        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined, ${undone.quarantinedRecreatedFiles.length} moved to quarantine).`,
+        msg.undoDone(
+          undone.preRewindSnapshot.id,
+          undone.restoredFiles.length,
+          undone.restoredQuarantinedFiles.length,
+          undone.quarantinedRecreatedFiles.length,
+          undone.preUndoSnapshotId,
+        ),
       );
       if (undone.quarantinedRecreatedFiles.length > 0) {
-        console.log('  Moved rewind-recreated files to quarantine:');
+        console.log(msg.undoMovedRecreated);
         for (const q of undone.quarantinedRecreatedFiles) {
           console.log(`    - ${q.originalPath} -> ${q.quarantinePath}`);
         }
       }
-      if (undone.skippedModifiedRecreatedFiles.length > 0) {
-        console.log('  ⚠ Left modified file(s) in place (edited after rewind):');
-        for (const f of undone.skippedModifiedRecreatedFiles) {
+      const allSkippedModified = [
+        ...undone.skippedModifiedRestoredFiles,
+        ...undone.skippedModifiedRecreatedFiles,
+      ];
+      if (allSkippedModified.length > 0) {
+        console.log(msg.undoSkippedModified);
+        for (const f of allSkippedModified) {
           console.log(`    - ${f}`);
         }
       }
+      if (undone.skippedQuarantinedFiles.length > 0) {
+        console.log(msg.undoSkippedQuarantined);
+        for (const q of undone.skippedQuarantinedFiles) {
+          console.log(`    - ${q.originalPath} (${q.quarantinePath})`);
+        }
+      }
+      console.log(msg.undoNextStep);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      if (text.includes('No previous rewind')) {
+        console.error(msg.undoNoPrevious);
+      } else {
+        console.error(text);
+        console.error(msg.unexpectedErrorNext);
+      }
+      process.exit(1);
     } finally {
       db.close();
     }
@@ -538,4 +659,11 @@ program
     },
   );
 
-program.parse();
+if (shouldShowInteractiveMenu(process.argv, Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
+  const choice = await promptMainMenu(detectLocale());
+  if (choice) {
+    await program.parseAsync([process.argv[0]!, process.argv[1]!, choice]);
+  }
+} else {
+  await program.parseAsync();
+}

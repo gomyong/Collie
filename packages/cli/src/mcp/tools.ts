@@ -58,7 +58,7 @@ export async function mcpStatus(args?: {
   const config = loadConfig(paths);
   const limit = Math.min(Math.max(args?.limit ?? 10, 1), 50);
 
-  const report = await getStatusReport(paths.repoRoot, { limit });
+  const report = await getStatusReport(paths.repoRoot, { limit, locale: 'en' });
   const db = CollieDb.open(paths);
   try {
     const recent_failures = db.getRecentFailures(paths.worktreeId, 5);

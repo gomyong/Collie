@@ -6,6 +6,7 @@ import { findInitializedRepoPaths } from '../git/paths.js';
 import { writeWorkingTreeSnapshot } from '../git/store.js';
 import { listHookAdapters } from '../hooks/registry.js';
 import { getUserHomeDir } from '../hooks/types.js';
+import { type CollieLocale, detectLocale, getMessages } from '../i18n/messages.js';
 
 export interface StatusReport {
   healthLine: string;
@@ -127,11 +128,13 @@ export function formatRewindPickerLabel(
 
 export async function getStatusReport(
   cwd: string,
-  opts?: { limit?: number; homeDir?: string },
+  opts?: { limit?: number; homeDir?: string; locale?: CollieLocale },
 ): Promise<StatusReport> {
+  const locale = opts?.locale ?? detectLocale();
+  const msg = getMessages(locale);
   const paths = await findInitializedRepoPaths(cwd);
   if (!paths) {
-    throw new Error('Collie is not initialized in this repository. Run `collie init` first.');
+    throw new Error(msg.notInitialized);
   }
 
   const config = loadConfig(paths);
@@ -164,16 +167,14 @@ export async function getStatusReport(
 
     const warnings: string[] = [];
     if (brokenAgents.length > 0) {
-      warnings.push(
-        `Broken hook(s): ${brokenAgents.join(', ')} — run 'collie init' to repair`,
-      );
+      warnings.push(msg.statusBrokenHooks(brokenAgents.join(', ')));
     } else if (installedAgents.length === 0) {
-      warnings.push("No agent hooks active — run 'collie init' to enable auto-capture");
+      warnings.push(msg.statusNoHooks);
     }
     if (!latest) {
-      warnings.push('No snapshots captured yet');
+      warnings.push(msg.statusNoSnapshotsWarn);
     } else if (hasUncapturedEdits) {
-      warnings.push(`Uncaptured local edits since #${latest.id}`);
+      warnings.push(msg.statusUncapturedEdits(latest.id));
     }
 
     const hookParts = [
@@ -183,7 +184,9 @@ export async function getStatusReport(
     const hookSummary = hookParts.length > 0 ? `Hooks: ${hookParts.join(', ')}` : 'Hooks: none';
 
     const healthLine =
-      warnings.length > 0 ? `⚠ ${warnings.join(' | ')} (${hookSummary})` : `✓ ${hookSummary} | Working tree synced with #${latest!.id}`;
+      warnings.length > 0
+        ? `⚠ ${warnings.join(' | ')} (${hookSummary})`
+        : msg.statusSynced(hookSummary, latest!.id);
 
     return {
       healthLine,

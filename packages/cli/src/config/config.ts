@@ -190,10 +190,32 @@ function hasPythonTestFiles(repoRoot: string): boolean {
   return false;
 }
 
+export interface SuggestedCheck {
+  command: string;
+  label: string;
+  kind: 'test' | 'build';
+}
+
 export interface InferredCheck {
   checkCommand: string | null;
   checkLabel: string | null;
+  suggestedChecks: SuggestedCheck[];
   warning?: string;
+}
+
+const NPM_DEFAULT_TEST_PATTERN = /no test specified/i;
+
+function collectSuggestedNpmChecks(scripts: Record<string, string>): SuggestedCheck[] {
+  const candidates: SuggestedCheck[] = [];
+  const testScript = scripts.test?.trim();
+  if (testScript && !NPM_DEFAULT_TEST_PATTERN.test(testScript)) {
+    candidates.push({ command: 'npm run test', label: 'test', kind: 'test' });
+  }
+  const buildScript = scripts.build?.trim();
+  if (buildScript) {
+    candidates.push({ command: 'npm run build', label: 'build', kind: 'build' });
+  }
+  return candidates;
 }
 
 /**
@@ -206,6 +228,7 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
   const rootTsPath = path.join(repoRoot, 'tsconfig.json');
   const rootTs = readTsConfig(rootTsPath);
   const solutionTs = rootTs ? isSolutionStyleTsConfig(rootTs) : false;
+  let suggestedChecks: SuggestedCheck[] = [];
 
   if (fs.existsSync(pkgPath)) {
     try {
@@ -213,6 +236,7 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
         scripts?: Record<string, string>;
       };
       const scripts = pkg.scripts ?? {};
+      suggestedChecks = collectSuggestedNpmChecks(scripts);
 
       for (const scriptName of ['typecheck', 'check', 'test:fast']) {
         const scriptVal = scripts[scriptName];
@@ -233,6 +257,7 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
             return {
               checkCommand: cmd,
               checkLabel: 'tsc',
+              suggestedChecks: [],
               warning: `package.json "${scriptName}" runs bare "tsc --noEmit" on a solution-style tsconfig.json (which silently skips referenced projects). Using referenced configs instead: ${cmd}`,
             };
           }
@@ -241,6 +266,7 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
         return {
           checkCommand: `npm run ${scriptName}`,
           checkLabel: scriptName,
+          suggestedChecks: [],
         };
       }
     } catch {
@@ -258,11 +284,13 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
         return {
           checkCommand: cmd,
           checkLabel: 'tsc',
+          suggestedChecks: [],
         };
       }
       return {
         checkCommand: null,
         checkLabel: null,
+        suggestedChecks,
         warning: 'Solution-style tsconfig.json has no verifiable referenced configs.',
       };
     }
@@ -270,6 +298,7 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
     return {
       checkCommand: 'npx tsc --noEmit --composite false --incremental false',
       checkLabel: 'tsc',
+      suggestedChecks: [],
     };
   }
 
@@ -283,16 +312,18 @@ export function inferCheckCommand(repoRoot: string): InferredCheck {
       return {
         checkCommand: 'pytest -q',
         checkLabel: 'pytest',
+        suggestedChecks: [],
       };
     }
     return {
       checkCommand: null,
       checkLabel: null,
+      suggestedChecks,
       warning: 'Python project detected but no test files found — verification disabled.',
     };
   }
 
-  return { checkCommand: null, checkLabel: null };
+  return { checkCommand: null, checkLabel: null, suggestedChecks };
 }
 
 /**

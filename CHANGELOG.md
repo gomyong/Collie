@@ -3,6 +3,25 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-28
+
+Data-safe `undo` protection (Stage 0) and beginner-friendly UX improvements (Stage 1).
+
+### Fixed
+- **Undo data-loss prevention (Stage 0):**
+  - Capture a protected `pre_rewind` safety snapshot of the current workspace before `collie undo` mutates any file.
+  - Record rewind-modified paths (`restoredFiles`) in both the pre-mutation crash journal and `rewind_history.restored_files_json` (with automatic `ALTER TABLE` migration and legacy `NULL`-row diff fallback for existing `state.db` files).
+  - Scope `undo` strictly to files changed or recreated by that rewind; never overwrite untouched files or files edited after rewind (reporting any skipped modified files).
+  - Never overwrite an existing same-name workspace file when restoring quarantined files (keeping both files intact and reporting the conflict).
+
+### Added
+- **Korean / English plain-language guidance (`i18n/messages.ts`):** Automatically detects Korean vs. English via locale environment variables with Windows-compatible `Intl` fallback, explaining what happened and the next step across CLI outputs and errors while keeping `--json`, MCP, and `pr-brief` outputs unchanged.
+- **Interactive main menu:** Running bare `collie` in an interactive TTY opens a simple `status` / `save` / `rewind` menu; non-TTY keeps standard Commander help output.
+- **Consent-based non-Git folder initialization:** Refuses initialization inside the user's home directory, asks for explicit consent before running `git init` and optionally creating a `.gitignore` (`node_modules/`, `.env`), and creates nothing without consent.
+- **Expanded check suggestions & build-artifact handling:** Suggests `package.json` `test` (excluding npm's `"no test specified"` default) and `build` scripts for user approval when no faster check is found. Prevents build output artifacts (`dist/`, `build/`, `.next/`, etc.) from falsely marking checks `STALE`, and appends clear timeout messages on 60s timeout.
+- **Explicit no-check notice:** Clearly notifies users to verify manually in `init`, `status`, and `rewind` when no automatic check is configured.
+- **Copy-paste AI install prompts:** Added Korean and English prompts to `README.md` so beginners can ask their AI coding agent to install and set up Collie.
+
 ## [0.1.3] - 2026-12-27
 
 ### Fixed

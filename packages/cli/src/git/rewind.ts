@@ -11,7 +11,7 @@ import type {
   SnapshotRecord,
   TestStatus,
 } from '@collie-dev/shared';
-import { matchesExcludePattern } from '../config/config.js';
+import { loadConfig, matchesExcludePattern } from '../config/config.js';
 import type { CollieDb } from '../db/sqlite.js';
 import { runShellCheck } from '../watcher/runner.js';
 import { execGit, execGitBuffer } from './exec.js';
@@ -344,6 +344,8 @@ export async function executeRewind(
       return true;
     }
   });
+  const recreateSet = new Set(plannedRecreatedFiles);
+  const plannedRestoredFiles = filesToWrite.filter((relPath) => !recreateSet.has(relPath));
 
   // 2. Write crash-recovery journal BEFORE mutating any working-tree files
   const journal: RewindJournal = {
@@ -351,13 +353,13 @@ export async function executeRewind(
     preRewindSnapshotId: preRewind.id,
     targetSnapshotId: plan.targetSnapshot.id,
     quarantinedFiles: [],
+    restoredFiles: plannedRestoredFiles,
     recreatedFiles: plannedRecreatedFiles,
   };
   writeRewindJournal(paths, journal);
 
   const restoredFiles: string[] = [];
   const recreatedFiles: string[] = [];
-  const recreateSet = new Set(plannedRecreatedFiles);
 
   for (let i = 0; i < filesToWrite.length; i += 1) {
     const relPath = filesToWrite[i]!;
@@ -419,6 +421,7 @@ export async function executeRewind(
     preRewindSnapshotId: preRewind.id,
     targetSnapshotId: plan.targetSnapshot.id,
     quarantinedFiles: [],
+    restoredFiles,
     recreatedFiles,
     failureNote,
   });
@@ -524,17 +527,23 @@ export async function quarantineUntrackedFiles(
 }
 
 /**
- * One-command undo of the latest rewind (A-4):
- * restores all files from the `pre_rewind` snapshot AND restores any quarantined files back to their original paths.
+ * One-command undo of the latest rewind (A-4 / Stage 0):
+ * - Captures a protected safety snapshot of the current working tree BEFORE changing any file
+ * - Only reverts files actually modified or recreated by that rewind
+ * - Never overwrites files edited after rewind (or existing workspace files when unquarantining)
  */
 export async function executeUndo(
   paths: RepoPaths,
   db: CollieDb,
+  config?: CollieConfig,
 ): Promise<{
   preRewindSnapshot: SnapshotRecord;
+  preUndoSnapshotId: number;
   restoredFiles: string[];
   restoredQuarantinedFiles: string[];
+  skippedQuarantinedFiles: QuarantinedFile[];
   quarantinedRecreatedFiles: QuarantinedFile[];
+  skippedModifiedRestoredFiles: string[];
   skippedModifiedRecreatedFiles: string[];
 }> {
   // If a crash journal exists, roll back using that journal's pre_rewind snapshot!
@@ -551,24 +560,63 @@ export async function executeUndo(
     throw new Error(`Pre-rewind snapshot #${preRewindId} not found.`);
   }
 
-  const entries = await listStoreTree(paths, preSnap.commitHash);
-  const restoredFiles: string[] = [];
-
-  for (const entry of entries.values()) {
-    const currentHash = await hashWorkingFile(paths, entry.filePath);
-    if (currentHash !== entry.oid) {
-      await restoreFileFromStore(paths, preSnap.commitHash, entry);
-      restoredFiles.push(entry.filePath);
-    }
-  }
-
-  // Safely quarantine files that were recreated by rewind and remained unmodified since rewind;
-  // leave any user-modified files untouched and report them clearly (A-2).
-  const recreatedPaths = journal?.recreatedFiles ?? history?.recreatedFiles ?? [];
   const targetSnapshotId = journal?.targetSnapshotId ?? history?.targetSnapshotId;
+  const effectiveConfig = config ?? loadConfig(paths);
+
+  // 1. Always capture a protected safety snapshot of current workspace BEFORE undo mutates files
+  const { snapshot: preUndoSnap } = await captureSnapshot(paths, db, effectiveConfig, {
+    triggerSource: 'pre_rewind',
+    intentSummary: `Pre-undo backup before undoing rewind${targetSnapshotId ? ` to #${targetSnapshotId}` : ''}`,
+    forceNew: true,
+  });
+
+  const preEntries = await listStoreTree(paths, preSnap.commitHash);
   const targetSnap = targetSnapshotId ? db.getSnapshotById(targetSnapshotId) : null;
   const targetEntries = targetSnap ? await listStoreTree(paths, targetSnap.commitHash) : new Map();
 
+  // 2. Determine the exact set of files that rewind modified.
+  //    For legacy state.db rows (where restored_files_json is NULL), derive it from preSnap vs targetSnap.
+  let restoredCandidatePaths: string[];
+  if (journal?.restoredFiles) {
+    restoredCandidatePaths = journal.restoredFiles;
+  } else if (!journal && history && history.restoredFiles !== null) {
+    restoredCandidatePaths = history.restoredFiles;
+  } else {
+    restoredCandidatePaths = [];
+    for (const entry of preEntries.values()) {
+      const targetEntry = targetEntries.get(entry.filePath);
+      if (targetEntry && targetEntry.oid !== entry.oid) {
+        restoredCandidatePaths.push(entry.filePath);
+      }
+    }
+  }
+
+  const restoredFiles: string[] = [];
+  const skippedModifiedRestoredFiles: string[] = [];
+
+  for (const relPath of restoredCandidatePaths) {
+    const preEntry = preEntries.get(relPath);
+    if (!preEntry) continue;
+
+    const currentHash = await hashWorkingFile(paths, relPath);
+    if (currentHash === preEntry.oid) {
+      // Already matches pre-rewind state (e.g. crash occurred before reaching this file)
+      continue;
+    }
+
+    const targetEntry = targetEntries.get(relPath);
+    if (targetEntry && currentHash === targetEntry.oid) {
+      await restoreFileFromStore(paths, preSnap.commitHash, preEntry);
+      restoredFiles.push(relPath);
+    } else {
+      // File was modified (or deleted) by the user AFTER rewind -> never overwrite!
+      skippedModifiedRestoredFiles.push(relPath);
+    }
+  }
+
+  // 3. Safely quarantine files that were recreated by rewind and remained unmodified since rewind;
+  //    leave any user-modified files untouched and report them clearly (A-2).
+  const recreatedPaths = journal?.recreatedFiles ?? history?.recreatedFiles ?? [];
   const quarantinedRecreatedFiles: QuarantinedFile[] = [];
   const skippedModifiedRecreatedFiles: string[] = [];
   let undoQuarantineDir: string | null = null;
@@ -594,11 +642,24 @@ export async function executeUndo(
     }
   }
 
+  // 4. Restore quarantined files only when the destination path does NOT already exist
   const quarantined = journal?.quarantinedFiles ?? history?.quarantinedFiles ?? [];
   const restoredQuarantinedFiles: string[] = [];
+  const skippedQuarantinedFiles: QuarantinedFile[] = [];
   for (const item of quarantined) {
     if (!fs.existsSync(item.quarantinePath)) continue;
     const dest = path.join(paths.repoRoot, item.originalPath);
+    let destExists = false;
+    try {
+      fs.lstatSync(dest);
+      destExists = true;
+    } catch {
+      destExists = false;
+    }
+    if (destExists) {
+      skippedQuarantinedFiles.push(item);
+      continue;
+    }
     moveFileSafe(item.quarantinePath, dest);
     restoredQuarantinedFiles.push(item.originalPath);
   }
@@ -611,11 +672,16 @@ export async function executeUndo(
 
   return {
     preRewindSnapshot: preSnap,
+    preUndoSnapshotId: preUndoSnap.id,
     restoredFiles: restoredFiles.sort(),
     restoredQuarantinedFiles: restoredQuarantinedFiles.sort(),
+    skippedQuarantinedFiles: skippedQuarantinedFiles.sort((a, b) =>
+      a.originalPath.localeCompare(b.originalPath),
+    ),
     quarantinedRecreatedFiles: quarantinedRecreatedFiles.sort((a, b) =>
       a.originalPath.localeCompare(b.originalPath),
     ),
+    skippedModifiedRestoredFiles: skippedModifiedRestoredFiles.sort(),
     skippedModifiedRecreatedFiles: skippedModifiedRecreatedFiles.sort(),
   };
 }

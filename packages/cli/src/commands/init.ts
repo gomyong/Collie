@@ -2,8 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CollieConfig, SupportedAgent } from '@collie-dev/shared';
-import { createDefaultConfig, inferCheckCommand, loadConfig, saveConfig } from '../config/config.js';
+import {
+  createDefaultConfig,
+  inferCheckCommand,
+  loadConfig,
+  saveConfig,
+  type SuggestedCheck,
+} from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
+import { execGit } from '../git/exec.js';
 import { ensureRepoPaths, type RepoPaths } from '../git/paths.js';
 import { captureSnapshot, ensureStoreInitialized } from '../git/store.js';
 import { getHookAdapter, listHookAdapters } from '../hooks/registry.js';
@@ -27,6 +34,75 @@ export function isNpxCacheCommand(commandOrPath: string): boolean {
   return /(?:^|[\\/])_npx(?:[\\/]|$)/.test(commandOrPath);
 }
 
+const DEFAULT_GITIGNORE_CONTENT = `node_modules/\n.env\n.env.*\n`;
+
+function sameRealPath(a: string, b: string): boolean {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return path.resolve(a) === path.resolve(b);
+  }
+}
+
+export interface PrepareNonGitDirOptions {
+  cwd: string;
+  homeDir?: string;
+  confirmGitInit?: () => Promise<boolean>;
+  confirmGitignore?: () => Promise<boolean>;
+}
+
+export type PrepareNonGitDirResult =
+  | { status: 'already_git'; createdGitignore: false }
+  | { status: 'blocked_home'; createdGitignore: false }
+  | { status: 'declined'; createdGitignore: false }
+  | { status: 'initialized_git'; createdGitignore: boolean };
+
+/**
+ * Handles running `collie init` in a folder that is not yet a Git repository:
+ * - Refuses to initialize in the user's home directory
+ * - Never creates `.git` or `.gitignore` without explicit user consent
+ * - Optionally creates `.gitignore` with `node_modules/` and `.env` if absent and approved
+ */
+export async function prepareNonGitDirForInit(
+  options: PrepareNonGitDirOptions,
+): Promise<PrepareNonGitDirResult> {
+  const homeDir = getUserHomeDir(options.homeDir);
+  if (sameRealPath(options.cwd, homeDir)) {
+    return { status: 'blocked_home', createdGitignore: false };
+  }
+
+  const gitCheck = await execGit(['rev-parse', '--is-inside-work-tree'], {
+    cwd: options.cwd,
+    allowFailure: true,
+  });
+  if (gitCheck.exitCode === 0 && gitCheck.stdout.trim() === 'true') {
+    return { status: 'already_git', createdGitignore: false };
+  }
+
+  if (!options.confirmGitInit) {
+    return { status: 'declined', createdGitignore: false };
+  }
+
+  const agreedGit = await options.confirmGitInit();
+  if (!agreedGit) {
+    return { status: 'declined', createdGitignore: false };
+  }
+
+  await execGit(['init', '-b', 'main'], { cwd: options.cwd });
+
+  let createdGitignore = false;
+  const gitignorePath = path.join(options.cwd, '.gitignore');
+  if (!fs.existsSync(gitignorePath) && options.confirmGitignore) {
+    const agreedIgnore = await options.confirmGitignore();
+    if (agreedIgnore) {
+      fs.writeFileSync(gitignorePath, DEFAULT_GITIGNORE_CONTENT, 'utf8');
+      createdGitignore = true;
+    }
+  }
+
+  return { status: 'initialized_git', createdGitignore };
+}
+
 export interface InitRepoOptions {
   cwd: string;
   homeDir?: string;
@@ -36,6 +112,7 @@ export interface InitRepoOptions {
   checkCommandOverride?: string | null;
   checkLabelOverride?: string | null;
   runBaselineCheck?: boolean;
+  selectSuggestedCheck?: (candidates: SuggestedCheck[]) => Promise<SuggestedCheck | null>;
 }
 
 export interface InitRepoResult {
@@ -61,14 +138,27 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
 
   const inferred = inferCheckCommand(paths.repoRoot);
   const existing = loadConfig(paths);
-  const checkCommand =
+  let checkCommand =
     options.checkCommandOverride !== undefined
       ? options.checkCommandOverride
       : (existing.checkCommand ?? inferred.checkCommand);
-  const checkLabel =
+  let checkLabel =
     options.checkLabelOverride !== undefined
       ? options.checkLabelOverride
       : (existing.checkLabel ?? inferred.checkLabel);
+
+  if (
+    options.checkCommandOverride === undefined &&
+    !checkCommand &&
+    inferred.suggestedChecks.length > 0 &&
+    options.selectSuggestedCheck
+  ) {
+    const chosen = await options.selectSuggestedCheck(inferred.suggestedChecks);
+    if (chosen) {
+      checkCommand = chosen.command;
+      checkLabel = chosen.label;
+    }
+  }
 
   const config = createDefaultConfig({
     ...existing,
