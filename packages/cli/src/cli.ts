@@ -5,6 +5,7 @@ import { Command } from 'commander';
 import type { SupportedAgent } from '@collie-dev/shared';
 import { loadConfig } from './config/config.js';
 import { initRepository } from './commands/init.js';
+import { promptMainMenu, shouldShowInteractiveMenu } from './commands/menu.js';
 import {
   formatPrBriefMarkdown,
   generatePrBrief,
@@ -602,4 +603,11 @@ program
     },
   );
 
-program.parse();
+if (shouldShowInteractiveMenu(process.argv, Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
+  const choice = await promptMainMenu(detectLocale());
+  if (choice) {
+    await program.parseAsync([process.argv[0]!, process.argv[1]!, choice]);
+  }
+} else {
+  await program.parseAsync();
+}

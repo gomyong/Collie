@@ -132,4 +132,18 @@ describe('Stage 1 — Beginner-Friendly UX', () => {
       env.cleanup();
     }
   });
+
+  it('1-2: shows interactive menu only when running bare collie on TTY, keeping non-TTY help unchanged', async () => {
+    const { shouldShowInteractiveMenu } = await import('../commands/menu.js');
+    expect(shouldShowInteractiveMenu(['node', 'collie'], true)).toBe(true);
+    expect(shouldShowInteractiveMenu(['node', 'collie'], false)).toBe(false);
+    expect(shouldShowInteractiveMenu(['node', 'collie', '--help'], true)).toBe(false);
+    expect(shouldShowInteractiveMenu(['node', 'collie', 'status'], true)).toBe(false);
+
+    // Non-TTY bare `collie` keeps Commander default help behavior
+    const nonTty = spawnSync(process.execPath, [CLI_DIST_ENTRY], { encoding: 'utf8' });
+    const combinedNonTty = `${nonTty.stdout}\n${nonTty.stderr}`;
+    expect(combinedNonTty).toContain('Usage: collie');
+    expect(combinedNonTty).toContain('Commands:');
+  });
 });

@@ -115,6 +115,11 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       pruneDone: (deleted: number, kept: number, beforeKb: string, afterKb: string) =>
         `✓ 오래된 스냅샷 ${deleted}개를 정리했습니다 (${kept}개 유지). 용량: ${beforeKb}KB -> ${afterKb}KB`,
       unexpectedErrorNext: '다음 할 일: 문제가 계속되면 `collie status`로 상태를 확인해 보세요.',
+      menuPrompt: '무엇을 할까요?',
+      menuStatus: '지금 상태 보기',
+      menuSave: '지금 상태 저장하기',
+      menuRewind: '이전 시점으로 되돌리기',
+      menuCancelled: '종료했습니다.',
     };
   }
 
@@ -189,5 +194,10 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     pruneDone: (deleted: number, kept: number, beforeKb: string, afterKb: string) =>
       `✓ Pruned ${deleted} snapshot(s) (kept ${kept}). Disk: ${beforeKb}KB -> ${afterKb}KB`,
     unexpectedErrorNext: 'Next step: Run `collie status` to inspect your repository state.',
+    menuPrompt: 'What would you like to do?',
+    menuStatus: 'View current status',
+    menuSave: 'Save current state now',
+    menuRewind: 'Rewind to an earlier moment',
+    menuCancelled: 'Cancelled.',
   };
 }
