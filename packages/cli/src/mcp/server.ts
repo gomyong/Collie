@@ -26,7 +26,7 @@ function errorToolResponse(err: unknown) {
 export function createCollieMcpServer(defaultCwd: string): McpServer {
   const server = new McpServer({
     name: 'collie',
-    version: '0.2.0',
+    version: '0.2.1',
   });
 
   server.registerTool(

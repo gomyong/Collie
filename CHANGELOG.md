@@ -3,6 +3,18 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-28
+
+Polish fixes for beginner onboarding, CLI error clarity, and check mutation integrity.
+
+### Added
+- **Non-interactive `init` check candidates & `--check-command`:** Print discovered `test`/`build` check candidates along with the `collie init --check-command "<cmd>"` command when running non-interactively, support setting a check command directly via `--check-command`, and update the AI install prompts in `README.md` to ask before configuring candidates.
+
+### Fixed
+- **Missing Git guidance during `init`:** Detect when the `git` binary is not installed and print clear Korean/English installation instructions (`git-scm.com`) instead of an unhandled spawn error.
+- **Friendly CLI errors without stack traces:** Show plain Korean/English guidance for missing snapshot IDs on `collie rewind --to <id>` and catch unexpected CLI errors at top-level without printing raw stack traces (unless `COLLIE_DEBUG=1`).
+- **Stricter `STALE` mutation guard for `build/` and `dist/`:** Inspect `git diff-tree --name-status` so only newly created (`A`) build artifacts are ignored during checks; modifying (`M`) or deleting (`D`) files that already existed in the snapshot now always marks `STALE`.
+
 ## [0.2.0] - 2026-12-28
 
 Data-safe `undo` protection (Stage 0) and beginner-friendly UX improvements (Stage 1).
