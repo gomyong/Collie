@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { CollieConfig, TestStatus } from '@collie-dev/shared';
 import type { CollieDb } from '../db/sqlite.js';
 import type { RepoPaths } from '../git/paths.js';
-import { writeWorkingTreeSnapshot } from '../git/store.js';
+import { computeDiffPaths, writeWorkingTreeSnapshot } from '../git/store.js';
 
 const MAX_OUTPUT_CHARS = 4_000;
 
@@ -101,6 +101,27 @@ function isPytestCommand(command: string): boolean {
   return /\bpytest\b/.test(command);
 }
 
+const BUILD_ARTIFACT_DIRS = new Set([
+  'dist',
+  'build',
+  'out',
+  '.next',
+  '.nuxt',
+  '.svelte-kit',
+  '.astro',
+  '.vite',
+  '.turbo',
+  '.parcel-cache',
+  'coverage',
+]);
+
+export function isBuildArtifactPath(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, '/');
+  if (normalized.endsWith('.tsbuildinfo')) return true;
+  const segments = normalized.split('/');
+  return segments.some((seg) => BUILD_ARTIFACT_DIRS.has(seg));
+}
+
 /**
  * Runs the configured check command against the workspace and enforces the
  * Before/After TreeHash integrity guard:
@@ -149,9 +170,21 @@ export async function runCheckForSnapshot(
     config.checkTimeoutMs,
   );
 
-  // Before/After TreeHash mutation guard
+  // Before/After TreeHash mutation guard (ignoring build output artifacts so `npm run build` is not falsely marked STALE)
   const afterTreeHash = await writeWorkingTreeSnapshot(paths, config);
-  const mutatedDuringCheck = afterTreeHash !== snapshot.treeHash;
+  let mutatedDuringCheck = afterTreeHash !== snapshot.treeHash;
+  if (mutatedDuringCheck) {
+    const diffPaths = await computeDiffPaths(paths, snapshot.treeHash, afterTreeHash);
+    if (diffPaths.length > 0 && diffPaths.every(isBuildArtifactPath)) {
+      mutatedDuringCheck = false;
+    }
+  }
+
+  const finalOutput = timedOut
+    ? truncateTail(
+        `${output ? `${output}\n` : ''}Check timed out after ${Math.max(1, Math.round(config.checkTimeoutMs / 1000))}s`,
+      )
+    : output;
 
   let testStatus: TestStatus;
   if (mutatedDuringCheck) {
@@ -172,14 +205,14 @@ export async function runCheckForSnapshot(
     checkCommand: config.checkCommand,
     checkLabel: config.checkLabel ?? config.checkCommand,
     checkDurationMs: durationMs,
-    checkOutput: output || null,
+    checkOutput: finalOutput || null,
   });
 
   return {
     testStatus,
     exitCode,
     durationMs,
-    output,
+    output: finalOutput,
     mutatedDuringCheck,
   };
 }

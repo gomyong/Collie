@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CollieConfig, SupportedAgent } from '@collie-dev/shared';
-import { createDefaultConfig, inferCheckCommand, loadConfig, saveConfig } from '../config/config.js';
+import {
+  createDefaultConfig,
+  inferCheckCommand,
+  loadConfig,
+  saveConfig,
+  type SuggestedCheck,
+} from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
 import { execGit } from '../git/exec.js';
 import { ensureRepoPaths, type RepoPaths } from '../git/paths.js';
@@ -106,6 +112,7 @@ export interface InitRepoOptions {
   checkCommandOverride?: string | null;
   checkLabelOverride?: string | null;
   runBaselineCheck?: boolean;
+  selectSuggestedCheck?: (candidates: SuggestedCheck[]) => Promise<SuggestedCheck | null>;
 }
 
 export interface InitRepoResult {
@@ -131,14 +138,27 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
 
   const inferred = inferCheckCommand(paths.repoRoot);
   const existing = loadConfig(paths);
-  const checkCommand =
+  let checkCommand =
     options.checkCommandOverride !== undefined
       ? options.checkCommandOverride
       : (existing.checkCommand ?? inferred.checkCommand);
-  const checkLabel =
+  let checkLabel =
     options.checkLabelOverride !== undefined
       ? options.checkLabelOverride
       : (existing.checkLabel ?? inferred.checkLabel);
+
+  if (
+    options.checkCommandOverride === undefined &&
+    !checkCommand &&
+    inferred.suggestedChecks.length > 0 &&
+    options.selectSuggestedCheck
+  ) {
+    const chosen = await options.selectSuggestedCheck(inferred.suggestedChecks);
+    if (chosen) {
+      checkCommand = chosen.command;
+      checkLabel = chosen.label;
+    }
+  }
 
   const config = createDefaultConfig({
     ...existing,

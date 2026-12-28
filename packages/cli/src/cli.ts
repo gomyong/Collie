@@ -137,6 +137,25 @@ program
       installHooks: opts.hooks,
       agents,
       runBaselineCheck: opts.check,
+      selectSuggestedCheck: isInteractive
+        ? async (candidates) => {
+            const picked = await p.select<string>({
+              message: msg.initSelectCheckPrompt,
+              options: [
+                ...candidates.map((c) => ({
+                  value: c.command,
+                  label: `${c.command}`,
+                  hint: c.label,
+                })),
+                { value: '__skip__', label: msg.initSelectCheckSkip },
+              ],
+            });
+            if (p.isCancel(picked) || picked === '__skip__') {
+              return null;
+            }
+            return candidates.find((c) => c.command === picked) ?? null;
+          }
+        : undefined,
     });
 
     console.log(msg.initDone(result.paths.repoId));

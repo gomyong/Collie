@@ -130,6 +130,9 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
         'Git을 시작하지 않아 아무 파일도 만들지 않았습니다.\n다음 할 일: 프로젝트 폴더에서 `git init` 후 `collie init`을 다시 실행하세요.',
       initGitCreated: '✓ 이 폴더에서 Git 기록을 시작했습니다.',
       initGitignoreCreated: '✓ `node_modules/`와 `.env`가 제외된 `.gitignore`를 만들었습니다.',
+      initSelectCheckPrompt:
+        '빠른 타입 검사 대신 아래 명령을 자동 검사로 쓸까요? (최대 60초 제한)',
+      initSelectCheckSkip: '자동 검사 설정 안 함 (직접 실행해서 확인)',
     };
   }
 
@@ -219,5 +222,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       'Cancelled — nothing was created.\nNext step: Run `git init` inside your project folder, then run `collie init` again.',
     initGitCreated: '✓ Initialized Git repository in this folder.',
     initGitignoreCreated: '✓ Created `.gitignore` excluding `node_modules/` and `.env`.',
+    initSelectCheckPrompt:
+      'No fast typecheck found. Use one of these scripts as your automatic check? (60s timeout)',
+    initSelectCheckSkip: 'Skip automatic check (verify manually)',
   };
 }

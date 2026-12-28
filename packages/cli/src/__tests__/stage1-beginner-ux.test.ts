@@ -221,4 +221,113 @@ describe('Stage 1 — Beginner-Friendly UX', () => {
       env.cleanup();
     }
   });
+
+  it('1-4: suggests test/build (excluding npm default test), respects consent, avoids STALE on build artifacts, and reports timeout', async () => {
+    const { inferCheckCommand, loadConfig } = await import('../config/config.js');
+    const { CollieDb } = await import('../db/sqlite.js');
+    const { findInitializedRepoPaths } = await import('../git/paths.js');
+    const { captureSnapshot } = await import('../git/store.js');
+    const { runCheckForSnapshot } = await import('../watcher/runner.js');
+
+    // 1. Excludes npm default "no test specified" placeholder, suggests build
+    const env1 = await createTempGitRepo({
+      'package.json': JSON.stringify(
+        {
+          name: 'demo-app',
+          scripts: {
+            test: 'echo "Error: no test specified" && exit 1',
+            build: `node -e "const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/bundle.js','ok');"`,
+          },
+        },
+        null,
+        2,
+      ),
+      'src/app.js': 'export const ok = 1;\n',
+    });
+
+    try {
+      await withIsolatedCollieEnv(env1, async () => {
+        const inferred1 = inferCheckCommand(env1.repoDir);
+        expect(inferred1.checkCommand).toBeNull();
+        expect(inferred1.suggestedChecks.map((c) => c.label)).toEqual(['build']);
+
+        // Declining suggested check leaves checkCommand null
+        const declinedInit = await initRepository({
+          cwd: env1.repoDir,
+          homeDir: env1.userHome,
+          installHooks: false,
+          selectSuggestedCheck: async () => null,
+        });
+        expect(declinedInit.config.checkCommand).toBeNull();
+
+        // Accepting suggested build check configures it AND build artifacts in dist/ MUST NOT trigger STALE!
+        const acceptedInit = await initRepository({
+          cwd: env1.repoDir,
+          homeDir: env1.userHome,
+          installHooks: false,
+          selectSuggestedCheck: async (candidates) => candidates[0] ?? null,
+        });
+        expect(acceptedInit.config.checkCommand).toBe('npm run build');
+        expect(acceptedInit.baselineStatus).toBe('PASS');
+        expect(fs.existsSync(path.join(env1.repoDir, 'dist/bundle.js'))).toBe(true);
+
+        // Editing a real source file during check MUST STILL mark STALE!
+        const paths = (await findInitializedRepoPaths(env1.repoDir))!;
+        const config = loadConfig(paths);
+        const db = CollieDb.open(paths);
+        try {
+          const { snapshot } = await captureSnapshot(paths, db, config, {
+            triggerSource: 'manual',
+            forceNew: true,
+          });
+          const mutatingConfig = {
+            ...config,
+            checkCommand: `node -e "const fs=require('fs');fs.writeFileSync('src/app.js','export const ok = 2;\\n');"`,
+          };
+          const staleRes = await runCheckForSnapshot(paths, db, mutatingConfig, snapshot.id);
+          expect(staleRes.testStatus).toBe('STALE');
+
+          // Timeout reports FAIL with clear timeout explanation
+          const { snapshot: snap2 } = await captureSnapshot(paths, db, config, {
+            triggerSource: 'manual',
+            forceNew: true,
+          });
+          const timeoutConfig = {
+            ...config,
+            checkCommand: `node -e "setTimeout(() => {}, 5000)"`,
+            checkTimeoutMs: 250,
+          };
+          const timeoutRes = await runCheckForSnapshot(paths, db, timeoutConfig, snap2.id);
+          expect(timeoutRes.testStatus).toBe('FAIL');
+          expect(timeoutRes.output.toLowerCase()).toContain('timed out');
+        } finally {
+          db.close();
+        }
+      });
+    } finally {
+      env1.cleanup();
+    }
+
+    // 2. Real test script + build script -> both suggested in order [test, build]
+    const env2 = await createTempGitRepo({
+      'package.json': JSON.stringify(
+        {
+          name: 'demo-app-2',
+          scripts: {
+            test: 'node -e "process.exit(0)"',
+            build: 'node -e "process.exit(0)"',
+          },
+        },
+        null,
+        2,
+      ),
+    });
+    try {
+      const inferred2 = inferCheckCommand(env2.repoDir);
+      expect(inferred2.checkCommand).toBeNull();
+      expect(inferred2.suggestedChecks.map((c) => c.label)).toEqual(['test', 'build']);
+    } finally {
+      env2.cleanup();
+    }
+  });
 });
