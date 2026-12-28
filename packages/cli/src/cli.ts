@@ -33,7 +33,7 @@ import {
 import { pruneSnapshots, writeWorkingTreeSnapshot } from './git/store.js';
 import { handleHookInvocation } from './hooks/handler.js';
 import { listHookAdapters } from './hooks/registry.js';
-import { detectLocale, getMessages } from './i18n/messages.js';
+import { detectLocale, formatFriendlyCliError, getMessages } from './i18n/messages.js';
 import { startFallbackWatcher } from './watcher/fs.js';
 import { runCheckForSnapshot } from './watcher/runner.js';
 
@@ -684,11 +684,19 @@ program
     },
   );
 
-if (shouldShowInteractiveMenu(process.argv, Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
-  const choice = await promptMainMenu(detectLocale());
-  if (choice) {
-    await program.parseAsync([process.argv[0]!, process.argv[1]!, choice]);
+try {
+  if (shouldShowInteractiveMenu(process.argv, Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
+    const choice = await promptMainMenu(detectLocale());
+    if (choice) {
+      await program.parseAsync([process.argv[0]!, process.argv[1]!, choice]);
+    }
+  } else {
+    await program.parseAsync();
   }
-} else {
-  await program.parseAsync();
+} catch (err) {
+  console.error(formatFriendlyCliError(err, detectLocale()));
+  if (process.env.COLLIE_DEBUG === '1' && err instanceof Error && err.stack) {
+    console.error(err.stack);
+  }
+  process.exit(1);
 }

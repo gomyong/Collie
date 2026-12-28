@@ -68,6 +68,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       saveNextStep: '  다음 할 일: 문제가 생기면 언제든 `collie rewind`로 이 시점으로 돌아올 수 있습니다.',
       rewindNoSnapshots:
         '되돌릴 수 있는 저장 시점이 아직 없습니다.\n다음 할 일: `collie save`로 먼저 현재 상태를 저장하세요.',
+      rewindSnapshotNotFound: (id: string) =>
+        `#${id}번 저장 시점을 찾을 수 없습니다.\n다음 할 일: \`collie status\`로 되돌릴 수 있는 시점 번호를 확인하세요.`,
       rewindPromptPick: '어느 시점으로 되돌아갈까요?',
       rewindCancelled: '되돌리기를 취소했습니다. 파일은 바뀌지 않았습니다.',
       rewindDryRunHeader: (id: number) => `미리보기 — #${id} 시점으로 되돌릴 때 바뀔 파일:`,
@@ -167,6 +169,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     saveNextStep: '  Next step: You can return here anytime with `collie rewind`.',
     rewindNoSnapshots:
       'No snapshots available to rewind.\nNext step: Run `collie save` first to capture a restore point.',
+    rewindSnapshotNotFound: (id: string) =>
+      `Snapshot #${id} was not found.\nNext step: Run \`collie status\` to see available snapshot IDs.`,
     rewindPromptPick: 'Which moment do you want to return to?',
     rewindCancelled: 'Rewind cancelled. No files were changed.',
     rewindDryRunHeader: (id: number) => `Dry-run rewind to #${id}:`,
@@ -238,4 +242,24 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       `   To enable one, run: collie init --check-command "${cmd}"`,
     noCheckNotice: 'No automatic check — run your app manually to verify.',
   };
+}
+
+export function formatFriendlyCliError(
+  err: unknown,
+  locale: CollieLocale = detectLocale(),
+): string {
+  const msg = getMessages(locale);
+  const raw = err instanceof Error ? err.message : String(err);
+
+  const missingSnap = /^Snapshot #(\d+) not found\.?$/i.exec(raw.trim());
+  if (missingSnap?.[1]) {
+    return msg.rewindSnapshotNotFound(missingSnap[1]);
+  }
+  if (/not initialized/i.test(raw)) {
+    return msg.notInitialized;
+  }
+  if (/No previous rewind/i.test(raw)) {
+    return msg.undoNoPrevious;
+  }
+  return `${raw}\n${msg.unexpectedErrorNext}`;
 }

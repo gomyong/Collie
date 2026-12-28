@@ -116,4 +116,78 @@ describe('v0.2.0 Polish Fixes', () => {
       env.cleanup();
     }
   });
+
+  it('3: rewind --to <missing> and unexpected command errors show plain guidance without stack traces', async () => {
+    const env = await createTempGitRepo({ 'a.txt': 'v1\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        execFileSync(process.execPath, [CLI_DIST_ENTRY, 'init', '--no-hooks'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+
+        // 1. Missing snapshot ID in Korean
+        const koMissing = spawnSync(process.execPath, [CLI_DIST_ENTRY, 'rewind', '--to', '999'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            LANG: 'ko_KR.UTF-8',
+            LC_ALL: 'ko_KR.UTF-8',
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+        expect(koMissing.status).toBe(1);
+        expect(koMissing.stderr).toContain('999');
+        expect(koMissing.stderr).toContain('collie status');
+        expect(koMissing.stderr).toMatch(/[가-힣]/);
+        expect(koMissing.stderr).not.toContain('    at ');
+
+        // 2. Missing snapshot ID in English
+        const enMissing = spawnSync(process.execPath, [CLI_DIST_ENTRY, 'rewind', '--to', '999'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            LANG: 'en_US.UTF-8',
+            LC_ALL: 'en_US.UTF-8',
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+        expect(enMissing.status).toBe(1);
+        expect(enMissing.stderr).toContain('999');
+        expect(enMissing.stderr).toContain('collie status');
+        expect(enMissing.stderr).not.toMatch(/[가-힣]/);
+        expect(enMissing.stderr).not.toContain('    at ');
+
+        // 3. Unexpected error in another command (corrupted config.json on `collie prune`) -> no stack trace!
+        const paths = (await findInitializedRepoPaths(env.repoDir))!;
+        fs.writeFileSync(paths.configPath, '{broken json', 'utf8');
+        const badPrune = spawnSync(process.execPath, [CLI_DIST_ENTRY, 'prune'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            LANG: 'ko_KR.UTF-8',
+            LC_ALL: 'ko_KR.UTF-8',
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+        expect(badPrune.status).toBe(1);
+        expect(badPrune.stderr).toContain('Invalid JSON');
+        expect(badPrune.stderr).not.toContain('    at ');
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });
