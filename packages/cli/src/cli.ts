@@ -96,10 +96,22 @@ program
   .option('--no-hooks', 'Skip installing global agent hooks')
   .option('--agents <list>', 'Comma-separated agents to configure (claude,antigravity,codex,copilot,grok-build)')
   .option('--no-check', 'Skip initial baseline check run')
-  .action(async (opts: { hooks: boolean; agents?: string; check: boolean }) => {
+  .option('--check-command <cmd>', 'Explicit automatic check command (e.g. "npm run build")')
+  .action(async (opts: { hooks: boolean; agents?: string; check: boolean; checkCommand?: string }) => {
     const msg = getMessages(detectLocale());
     const agents = opts.agents ? parseAgentsList(opts.agents) : undefined;
     const isInteractive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+    let checkCommandOverride: string | undefined;
+    let checkLabelOverride: string | undefined;
+    if (opts.checkCommand !== undefined) {
+      const trimmed = opts.checkCommand.trim();
+      if (!trimmed) {
+        console.error('Invalid --check-command value: command cannot be empty.');
+        process.exit(1);
+      }
+      checkCommandOverride = trimmed;
+      checkLabelOverride = trimmed.replace(/^npm\s+run\s+/, '').split(/\s+/)[0] || 'check';
+    }
 
     const prep = await prepareNonGitDirForInit({
       cwd: process.cwd(),
@@ -136,6 +148,8 @@ program
       cwd: process.cwd(),
       installHooks: opts.hooks,
       agents,
+      checkCommandOverride,
+      checkLabelOverride,
       runBaselineCheck: opts.check,
       selectSuggestedCheck: isInteractive
         ? async (candidates) => {
@@ -165,6 +179,13 @@ program
         ? msg.initCheck(result.config.checkCommand, result.baselineStatus)
         : `   ℹ ${msg.noCheckNotice}`,
     );
+    if (!result.config.checkCommand && result.suggestedChecks.length > 0) {
+      console.log(msg.initSuggestedChecksHeader);
+      for (const candidate of result.suggestedChecks) {
+        console.log(`     - ${candidate.command} (${candidate.label})`);
+      }
+      console.log(msg.initSuggestedChecksHint(result.suggestedChecks[0]!.command));
+    }
     if (result.inferredWarning) {
       console.log(`   ⚠ ${result.inferredWarning}`);
     }

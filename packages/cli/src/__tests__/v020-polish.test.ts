@@ -1,0 +1,71 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '../config/config.js';
+import { findInitializedRepoPaths } from '../git/paths.js';
+import { createTempGitRepo, withIsolatedCollieEnv } from './helpers.js';
+
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const CLI_DIST_ENTRY = path.resolve(THIS_DIR, '../../dist/index.js');
+
+describe('v0.2.0 Polish Fixes', () => {
+  it('1: non-interactive collie init prints suggested test/build candidates and supports --check-command', async () => {
+    const env = await createTempGitRepo({
+      'package.json': JSON.stringify(
+        {
+          name: 'demo-non-interactive',
+          scripts: {
+            test: 'node -e "process.exit(0)"',
+            build: 'node -e "process.exit(0)"',
+          },
+        },
+        null,
+        2,
+      ),
+      'src/app.js': 'export const ok = 1;\n',
+    });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const cliEnv = {
+          ...process.env,
+          LANG: 'ko_KR.UTF-8',
+          LC_ALL: 'ko_KR.UTF-8',
+          COLLIE_HOME: env.collieHome,
+          COLLIE_USER_HOME: env.userHome,
+        };
+
+        // 1. Non-interactive init prints candidates + exact `--check-command` hint
+        const initOut = execFileSync(process.execPath, [CLI_DIST_ENTRY, 'init', '--no-hooks'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: cliEnv,
+        });
+        expect(initOut).toContain('npm run test');
+        expect(initOut).toContain('npm run build');
+        expect(initOut).toContain('collie init --check-command');
+
+        // 2. Explicit `--check-command "npm run build"` configures and runs the check
+        const setOut = execFileSync(
+          process.execPath,
+          [CLI_DIST_ENTRY, 'init', '--no-hooks', '--check-command', 'npm run build'],
+          {
+            cwd: env.repoDir,
+            encoding: 'utf8',
+            env: cliEnv,
+          },
+        );
+        expect(setOut).toContain('npm run build');
+        expect(setOut).toContain('PASS');
+
+        const paths = (await findInitializedRepoPaths(env.repoDir))!;
+        const cfg = loadConfig(paths);
+        expect(cfg.checkCommand).toBe('npm run build');
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
+});

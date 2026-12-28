@@ -30,10 +30,10 @@ collie init
 New to the terminal? Paste this prompt into **Claude Code, Antigravity, Codex, Copilot, or Grok Build (Cursor)**:
 
 > **Korean:**
-> `이 프로젝트에 Collie를 설치하고 초기 설정해줘. Node.js 22.5 이상인지 먼저 확인하고, npm install -g @collie-dev/cli 로 전역 설치한 뒤 이 프로젝트 폴더에서 collie init 을 실행해줘. Git 저장소가 아니면 내 확인을 받고 git init 도 진행하고, 마지막에 collie status 로 정상 연결됐는지 보여줘.`
+> `이 프로젝트에 Collie를 설치하고 초기 설정해줘. Node.js 22.5 이상인지 먼저 확인하고, npm install -g @collie-dev/cli 로 전역 설치한 뒤 이 프로젝트 폴더에서 collie init 을 실행해줘. Git 저장소가 아니면 내 확인을 받고 git init 도 진행하고, 검사 후보가 나오면 나에게 물어보고 설정해줘. 마지막에 collie status 로 정상 연결됐는지 보여줘.`
 >
 > **English:**
-> `Please install and set up Collie for this project. First check that Node.js is 22.5+, install globally with npm install -g @collie-dev/cli, and run collie init inside this project folder. If this folder is not a Git repository yet, ask me before running git init. Finish by running collie status to confirm hooks are active.`
+> `Please install and set up Collie for this project. First check that Node.js is 22.5+, install globally with npm install -g @collie-dev/cli, and run collie init inside this project folder. If this folder is not a Git repository yet, ask me before running git init. If check candidates are suggested, ask me which one to configure with collie init --check-command. Finish by running collie status to confirm hooks are active.`
 
 Tip: Run bare `collie` in an interactive terminal to open a simple menu (`status` / `save` / `rewind`).
 

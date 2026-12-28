@@ -120,6 +120,7 @@ export interface InitRepoResult {
   config: CollieConfig;
   inferredWarning?: string;
   npxWarning?: string;
+  suggestedChecks: SuggestedCheck[];
   hookResults: HookInstallResult[];
   initialSnapshotId: number;
   baselineStatus: string;
@@ -214,6 +215,7 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
     config,
     inferredWarning: inferred.warning,
     npxWarning,
+    suggestedChecks: config.checkCommand ? [] : inferred.suggestedChecks,
     hookResults,
     initialSnapshotId,
     baselineStatus,
