@@ -43,6 +43,15 @@ function buildEnv(extra?: Record<string, string | undefined>): NodeJS.ProcessEnv
   return merged;
 }
 
+export async function isGitInstalled(cwd: string = process.cwd()): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['--version'], { cwd, encoding: 'utf8' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function execGit(args: string[], options: GitExecOptions): Promise<GitExecResult> {
   try {
     const { stdout, stderr } = await execFileAsync('git', args, {

@@ -68,6 +68,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       saveNextStep: '  다음 할 일: 문제가 생기면 언제든 `collie rewind`로 이 시점으로 돌아올 수 있습니다.',
       rewindNoSnapshots:
         '되돌릴 수 있는 저장 시점이 아직 없습니다.\n다음 할 일: `collie save`로 먼저 현재 상태를 저장하세요.',
+      rewindSnapshotNotFound: (id: string) =>
+        `#${id}번 저장 시점을 찾을 수 없습니다.\n다음 할 일: \`collie status\`로 되돌릴 수 있는 시점 번호를 확인하세요.`,
       rewindPromptPick: '어느 시점으로 되돌아갈까요?',
       rewindCancelled: '되돌리기를 취소했습니다. 파일은 바뀌지 않았습니다.',
       rewindDryRunHeader: (id: number) => `미리보기 — #${id} 시점으로 되돌릴 때 바뀔 파일:`,
@@ -122,6 +124,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       menuCancelled: '종료했습니다.',
       initHomeDirBlocked:
         '홈 폴더에서는 Collie를 시작할 수 없습니다.\n다음 할 일: 실제 프로젝트 폴더로 이동(`cd 내_프로젝트`)한 뒤 `collie init`을 실행하세요.',
+      initGitMissing:
+        '이 컴퓨터에 Git이 설치되어 있지 않아 Collie를 시작할 수 없습니다.\n다음 할 일: Git을 먼저 설치한 뒤 `collie init`을 다시 실행하세요.\n  - macOS: 터미널에서 `xcode-select --install`\n  - Windows / 기타: https://git-scm.com/downloads',
       initNotGitPrompt:
         '이 폴더에는 아직 Git 기록이 없습니다. Collie를 쓰려면 Git을 시작해야 합니다. 지금 시작할까요?',
       initGitignorePrompt:
@@ -133,6 +137,9 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       initSelectCheckPrompt:
         '빠른 타입 검사 대신 아래 명령을 자동 검사로 쓸까요? (최대 60초 제한)',
       initSelectCheckSkip: '자동 검사 설정 안 함 (직접 실행해서 확인)',
+      initSuggestedChecksHeader: '   사용 가능한 검사 후보:',
+      initSuggestedChecksHint: (cmd: string) =>
+        `   설정하려면: collie init --check-command "${cmd}"`,
       noCheckNotice: '자동 검사 없음 — 직접 실행해서 확인하세요.',
     };
   }
@@ -162,6 +169,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     saveNextStep: '  Next step: You can return here anytime with `collie rewind`.',
     rewindNoSnapshots:
       'No snapshots available to rewind.\nNext step: Run `collie save` first to capture a restore point.',
+    rewindSnapshotNotFound: (id: string) =>
+      `Snapshot #${id} was not found.\nNext step: Run \`collie status\` to see available snapshot IDs.`,
     rewindPromptPick: 'Which moment do you want to return to?',
     rewindCancelled: 'Rewind cancelled. No files were changed.',
     rewindDryRunHeader: (id: number) => `Dry-run rewind to #${id}:`,
@@ -215,6 +224,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     menuCancelled: 'Cancelled.',
     initHomeDirBlocked:
       'Collie cannot be initialized in your home directory.\nNext step: Move into your project folder (`cd my-project`) and run `collie init` there.',
+    initGitMissing:
+      'Git is not installed on this machine, so Collie cannot initialize yet.\nNext step: Install Git first, then run `collie init` again.\n  - macOS: run `xcode-select --install`\n  - Windows / Linux: https://git-scm.com/downloads',
     initNotGitPrompt:
       'This folder is not a Git repository yet. Collie needs Git to track files. Initialize Git here now?',
     initGitignorePrompt:
@@ -226,6 +237,29 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     initSelectCheckPrompt:
       'No fast typecheck found. Use one of these scripts as your automatic check? (60s timeout)',
     initSelectCheckSkip: 'Skip automatic check (verify manually)',
+    initSuggestedChecksHeader: '   Available check candidates:',
+    initSuggestedChecksHint: (cmd: string) =>
+      `   To enable one, run: collie init --check-command "${cmd}"`,
     noCheckNotice: 'No automatic check — run your app manually to verify.',
   };
+}
+
+export function formatFriendlyCliError(
+  err: unknown,
+  locale: CollieLocale = detectLocale(),
+): string {
+  const msg = getMessages(locale);
+  const raw = err instanceof Error ? err.message : String(err);
+
+  const missingSnap = /^Snapshot #(\d+) not found\.?$/i.exec(raw.trim());
+  if (missingSnap?.[1]) {
+    return msg.rewindSnapshotNotFound(missingSnap[1]);
+  }
+  if (/not initialized/i.test(raw)) {
+    return msg.notInitialized;
+  }
+  if (/No previous rewind/i.test(raw)) {
+    return msg.undoNoPrevious;
+  }
+  return `${raw}\n${msg.unexpectedErrorNext}`;
 }

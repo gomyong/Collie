@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import type { CollieConfig, TestStatus } from '@collie-dev/shared';
 import type { CollieDb } from '../db/sqlite.js';
 import type { RepoPaths } from '../git/paths.js';
-import { computeDiffPaths, writeWorkingTreeSnapshot } from '../git/store.js';
+import { computeDiffEntries, writeWorkingTreeSnapshot } from '../git/store.js';
 
 const MAX_OUTPUT_CHARS = 4_000;
 
@@ -170,12 +170,17 @@ export async function runCheckForSnapshot(
     config.checkTimeoutMs,
   );
 
-  // Before/After TreeHash mutation guard (ignoring build output artifacts so `npm run build` is not falsely marked STALE)
+  // Before/After TreeHash mutation guard:
+  // Ignore ONLY newly created build artifacts so `npm run build` is not falsely marked STALE,
+  // while modifying or deleting files already present in the snapshot always marks STALE.
   const afterTreeHash = await writeWorkingTreeSnapshot(paths, config);
   let mutatedDuringCheck = afterTreeHash !== snapshot.treeHash;
   if (mutatedDuringCheck) {
-    const diffPaths = await computeDiffPaths(paths, snapshot.treeHash, afterTreeHash);
-    if (diffPaths.length > 0 && diffPaths.every(isBuildArtifactPath)) {
+    const diffEntries = await computeDiffEntries(paths, snapshot.treeHash, afterTreeHash);
+    if (
+      diffEntries.length > 0 &&
+      diffEntries.every((entry) => entry.status === 'A' && isBuildArtifactPath(entry.path))
+    ) {
       mutatedDuringCheck = false;
     }
   }
