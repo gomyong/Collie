@@ -142,44 +142,9 @@ export async function writeWorkingTreeSnapshot(
   }
 }
 
-export interface DiffEntry {
-  status: string;
-  path: string;
-}
-
-export async function computeDiffEntries(
-  paths: RepoPaths,
-  fromTreeHash: string | null,
-  toTreeHash: string,
-): Promise<DiffEntry[]> {
-  const storeEnv = makeStoreGitEnv(paths);
-  if (!fromTreeHash) {
-    const res = await execGit(['ls-tree', '-r', '--name-only', '-z', toTreeHash], {
-      cwd: paths.repoRoot,
-      env: storeEnv,
-    });
-    return res.stdout
-      .split('\0')
-      .filter(Boolean)
-      .map((filePath) => ({ status: 'A', path: filePath }));
-  }
-  if (fromTreeHash === toTreeHash) {
-    return [];
-  }
-  const res = await execGit(
-    ['diff-tree', '-r', '--name-status', '--no-renames', '-z', fromTreeHash, toTreeHash],
-    { cwd: paths.repoRoot, env: storeEnv },
-  );
-  const tokens = res.stdout.split('\0');
-  const entries: DiffEntry[] = [];
-  for (let i = 0; i + 1 < tokens.length; i += 2) {
-    const status = tokens[i];
-    const filePath = tokens[i + 1];
-    if (status && filePath) {
-      entries.push({ status, path: filePath });
-    }
-  }
-  return entries;
+export async function listTrackedGitFiles(repoRoot: string): Promise<Set<string>> {
+  const res = await execGit(['ls-files', '-z'], { cwd: repoRoot });
+  return new Set(res.stdout.split('\0').filter(Boolean));
 }
 
 export async function computeDiffPaths(
