@@ -327,9 +327,9 @@ program
     }
     const db = CollieDb.open(paths);
     try {
-      const undone = await executeUndo(paths, db);
+      const undone = await executeUndo(paths, db, loadConfig(paths));
       console.log(
-        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined, ${undone.quarantinedRecreatedFiles.length} moved to quarantine).`,
+        `✓ Undid rewind using pre_rewind #${undone.preRewindSnapshot.id} (${undone.restoredFiles.length} restored, ${undone.restoredQuarantinedFiles.length} unquarantined, ${undone.quarantinedRecreatedFiles.length} moved to quarantine; pre-undo backup #${undone.preUndoSnapshotId}).`,
       );
       if (undone.quarantinedRecreatedFiles.length > 0) {
         console.log('  Moved rewind-recreated files to quarantine:');
@@ -337,10 +337,20 @@ program
           console.log(`    - ${q.originalPath} -> ${q.quarantinePath}`);
         }
       }
-      if (undone.skippedModifiedRecreatedFiles.length > 0) {
+      const allSkippedModified = [
+        ...undone.skippedModifiedRestoredFiles,
+        ...undone.skippedModifiedRecreatedFiles,
+      ];
+      if (allSkippedModified.length > 0) {
         console.log('  ⚠ Left modified file(s) in place (edited after rewind):');
-        for (const f of undone.skippedModifiedRecreatedFiles) {
+        for (const f of allSkippedModified) {
           console.log(`    - ${f}`);
+        }
+      }
+      if (undone.skippedQuarantinedFiles.length > 0) {
+        console.log('  ⚠ Skipped restoring quarantined file(s) because a file with the same name already exists:');
+        for (const q of undone.skippedQuarantinedFiles) {
+          console.log(`    - ${q.originalPath} (quarantined copy kept at: ${q.quarantinePath})`);
         }
       }
     } finally {

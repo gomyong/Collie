@@ -34,6 +34,7 @@ export interface RewindHistoryRecord {
   preRewindSnapshotId: number;
   targetSnapshotId: number;
   quarantinedFiles: QuarantinedFile[];
+  restoredFiles: string[] | null;
   recreatedFiles: string[];
   failureNote: string | null;
   undone: boolean;
@@ -139,6 +140,7 @@ export class CollieDb {
         pre_rewind_snapshot_id INTEGER NOT NULL,
         target_snapshot_id INTEGER NOT NULL,
         quarantined_files_json TEXT DEFAULT '[]',
+        restored_files_json TEXT,
         recreated_files_json TEXT DEFAULT '[]',
         failure_note TEXT,
         undone INTEGER DEFAULT 0,
@@ -151,6 +153,9 @@ export class CollieDb {
     }>;
     if (!cols.some((c) => c.name === 'recreated_files_json')) {
       this.db.exec("ALTER TABLE rewind_history ADD COLUMN recreated_files_json TEXT DEFAULT '[]'");
+    }
+    if (!cols.some((c) => c.name === 'restored_files_json')) {
+      this.db.exec('ALTER TABLE rewind_history ADD COLUMN restored_files_json TEXT');
     }
   }
 
@@ -333,19 +338,21 @@ export class CollieDb {
     preRewindSnapshotId: number;
     targetSnapshotId: number;
     quarantinedFiles: QuarantinedFile[];
+    restoredFiles?: string[];
     recreatedFiles?: string[];
     failureNote: string | null;
   }): number {
     const info = this.db
       .prepare(
-        `INSERT INTO rewind_history (worktree_id, pre_rewind_snapshot_id, target_snapshot_id, quarantined_files_json, recreated_files_json, failure_note)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO rewind_history (worktree_id, pre_rewind_snapshot_id, target_snapshot_id, quarantined_files_json, restored_files_json, recreated_files_json, failure_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.worktreeId,
         input.preRewindSnapshotId,
         input.targetSnapshotId,
         JSON.stringify(input.quarantinedFiles),
+        JSON.stringify(input.restoredFiles ?? []),
         JSON.stringify(input.recreatedFiles ?? []),
         input.failureNote,
       );
@@ -370,6 +377,7 @@ export class CollieDb {
           pre_rewind_snapshot_id: number;
           target_snapshot_id: number;
           quarantined_files_json: string;
+          restored_files_json?: string | null;
           recreated_files_json?: string | null;
           failure_note: string | null;
           undone: number;
@@ -382,6 +390,17 @@ export class CollieDb {
       quarantinedFiles = JSON.parse(row.quarantined_files_json) as QuarantinedFile[];
     } catch {
       quarantinedFiles = [];
+    }
+    let restoredFiles: string[] | null = null;
+    if (typeof row.restored_files_json === 'string') {
+      try {
+        const parsed: unknown = JSON.parse(row.restored_files_json);
+        if (Array.isArray(parsed)) {
+          restoredFiles = parsed.map(String);
+        }
+      } catch {
+        restoredFiles = null;
+      }
     }
     let recreatedFiles: string[] = [];
     try {
@@ -398,6 +417,7 @@ export class CollieDb {
       preRewindSnapshotId: row.pre_rewind_snapshot_id,
       targetSnapshotId: row.target_snapshot_id,
       quarantinedFiles,
+      restoredFiles,
       recreatedFiles,
       failureNote: row.failure_note,
       undone: row.undone === 1,

@@ -111,6 +111,7 @@ export interface RewindJournal {
   preRewindSnapshotId: number;
   targetSnapshotId: number;
   quarantinedFiles: QuarantinedFile[];
+  restoredFiles?: string[];
   recreatedFiles?: string[];
 }
 
