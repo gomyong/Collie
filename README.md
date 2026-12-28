@@ -37,6 +37,18 @@ New to the terminal? Paste this prompt into **Claude Code, Antigravity, Codex, C
 
 Tip: Run bare `collie` in an interactive terminal to open a simple menu (`status` / `save` / `rewind`).
 
+**What `init` does for newcomers**
+
+* **Plain-language guidance in Korean or English**, with the next step to take. The language follows your system locale; set `COLLIE_LANG=ko` or `COLLIE_LANG=en` to force it.
+* **No Git repository yet?** In an interactive terminal, `init` asks before running `git init` and, separately, before creating a `.gitignore` (`node_modules/`, `.env`, `.env.*`, `dist/`, `.next/`, `coverage/`). Without your consent it creates nothing. If Git is not installed, it shows how to install it.
+* **Automatic check:** `init` looks for `typecheck`, `check`, or `test:fast` scripts, TypeScript configs, or pytest. If there is only `test` or `build`, it asks you which to use. Where it cannot ask (e.g. run by an AI agent), it lists them; enable one with:
+
+  ```bash
+  collie init --check-command "npm run build"
+  ```
+
+  With no check configured, Collie says so, and you verify your app yourself.
+
 This enables Collie for the current repository (and every linked `git worktree` automatically) and installs non-blocking global lifecycle hooks in priority order:
 
 1. **Claude Code** (`~/.claude/settings.json`) & **Antigravity** (`~/.gemini/config/hooks.json`)
@@ -60,11 +72,23 @@ $ collie rewind
   [24m ago] Before: "Update Stripe webhook types"   (3 files)  PASS (tsc)
 ```
 
+| Command | What it does |
+| --- | --- |
+| `collie status` | Show hook health and recent snapshots |
+| `collie save "label"` | Save the current state by hand |
+| `collie rewind` | Pick a moment and restore files |
+| `collie rewind --to 3 --dry-run` | Preview what restoring `#3` would change |
+| `collie rewind --to 3` | Restore `#3` |
+| `collie undo` | Cancel the last rewind |
+| `collie prune` | Delete old snapshots to free disk space |
+
+**Asking your AI agent to rewind?** Have it run `collie status` first, preview with `--to <number> --dry-run`, and rewind only after you confirm. **Always give it the number:** without `--to`, a non-interactive shell rewinds to a default snapshot immediately, without asking. Then tell the agent the files changed, so it reads them again.
+
 #### 2. Panic-Proof, Commit-Free Recovery
 * **Works after `git commit`:** Uses file-level 3-way protection (`target(F) === HEAD(F)`), so `PASS → commit → break → rewind` works in one command while files touched by pulled teammate commits stay untouched.
 * **Rescues broken new files without losing personal notes:** Preserves newer untracked files first, automatically re-runs your check, and only offers **reversible quarantine** if the recheck still fails.
 * **Warns on stale staged changes:** Alerts you if `.git/index` still holds broken staged code.
-* **1-command undo:** Always captures a `pre_rewind` snapshot first—run `collie undo` to restore files and quarantined items back to pre-rewind state.
+* **1-command undo that keeps your newer work:** `collie undo` reverts only what that rewind changed. Files you edited afterwards are left as they are and listed, a quarantined file never overwrites one with the same name, and the current state is backed up before anything is touched.
 
 #### 3. Optional MCP Server (`collie mcp`)
 Give AI coding agents direct read/checkpoint access without risking unintended rollbacks:
@@ -93,7 +117,7 @@ collie pr-brief --post    # Post comment via your own `gh` CLI
 
 ### 🔒 Private & Zero-Footprint by Design
 
-* **Zero working-tree files:** All snapshots (`store.git`), SQLite metadata (`state.db`), and quarantine files live under `~/.collie/repos/<repo-id>/` (overrideable via `COLLIE_HOME`). Only a 36-byte UUID file sits in `<git-common-dir>/collie-id`.
+* **No Collie data in your working tree:** All snapshots (`store.git`), SQLite metadata (`state.db`), and quarantine files live under `~/.collie/repos/<repo-id>/` (overrideable via `COLLIE_HOME`). Only a 36-byte UUID file sits in `<git-common-dir>/collie-id`. (The one exception is the `.gitignore` you can approve when `init` starts a new Git repository.)
 * **Survives everything:** `git clean -fdx`, renaming/moving the folder, `git gc --prune=now`, and `npm pack` never break or leak Collie data.
 * **Honest boundaries:** Captures tracked files (including tracked-but-ignored files) and non-ignored workspace files; excludes `.env*` and private key patterns. Restores CRLF and Git filter files via `git cat-file --filters`.
 * **Reclaims real disk space:** Snapshots are stored as parentless root commits so `collie prune` genuinely reduces disk usage while protecting `pre_rewind` snapshots.
