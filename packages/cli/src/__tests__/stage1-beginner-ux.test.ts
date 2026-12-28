@@ -146,4 +146,79 @@ describe('Stage 1 — Beginner-Friendly UX', () => {
     expect(combinedNonTty).toContain('Usage: collie');
     expect(combinedNonTty).toContain('Commands:');
   });
+
+  it('1-3: init refuses home directory, creates nothing without consent in non-git folder, and runs git init + optional .gitignore on consent', async () => {
+    const { prepareNonGitDirForInit } = await import('../commands/init.js');
+    const env = await createTempGitRepo({ 'src/a.ts': 'export const a = 1;\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        // 1. Refuses home directory completely
+        const homeRes = await prepareNonGitDirForInit({
+          cwd: env.userHome,
+          homeDir: env.userHome,
+          confirmGitInit: async () => true,
+          confirmGitignore: async () => true,
+        });
+        expect(homeRes.status).toBe('blocked_home');
+        expect(fs.existsSync(path.join(env.userHome, '.git'))).toBe(false);
+        expect(fs.existsSync(path.join(env.userHome, '.gitignore'))).toBe(false);
+
+        // 2. Non-git folder: declining creates NOTHING
+        const declinedDir = path.join(env.baseDir, 'plain-declined');
+        fs.mkdirSync(declinedDir, { recursive: true });
+        fs.writeFileSync(path.join(declinedDir, 'index.js'), 'console.log(1);\n');
+        const declinedRes = await prepareNonGitDirForInit({
+          cwd: declinedDir,
+          homeDir: env.userHome,
+          confirmGitInit: async () => false,
+          confirmGitignore: async () => true,
+        });
+        expect(declinedRes.status).toBe('declined');
+        expect(fs.existsSync(path.join(declinedDir, '.git'))).toBe(false);
+        expect(fs.existsSync(path.join(declinedDir, '.gitignore'))).toBe(false);
+
+        // 3. Non-git folder: consenting to git init + .gitignore creates both and allows initRepository
+        const acceptedDir = path.join(env.baseDir, 'plain-accepted');
+        fs.mkdirSync(acceptedDir, { recursive: true });
+        fs.writeFileSync(path.join(acceptedDir, 'index.js'), 'console.log(1);\n');
+        const acceptedRes = await prepareNonGitDirForInit({
+          cwd: acceptedDir,
+          homeDir: env.userHome,
+          confirmGitInit: async () => true,
+          confirmGitignore: async () => true,
+        });
+        expect(acceptedRes.status).toBe('initialized_git');
+        expect(acceptedRes.createdGitignore).toBe(true);
+        expect(fs.existsSync(path.join(acceptedDir, '.git'))).toBe(true);
+        const gi = fs.readFileSync(path.join(acceptedDir, '.gitignore'), 'utf8');
+        expect(gi).toContain('node_modules');
+        expect(gi).toContain('.env');
+
+        const initRes = await initRepository({
+          cwd: acceptedDir,
+          homeDir: env.userHome,
+          installHooks: false,
+          checkCommandOverride: null,
+        });
+        expect(initRes.initialSnapshotId).toBeGreaterThan(0);
+
+        // 4. Non-git folder: consenting to git init but declining .gitignore creates only .git
+        const noGiDir = path.join(env.baseDir, 'plain-no-gi');
+        fs.mkdirSync(noGiDir, { recursive: true });
+        const noGiRes = await prepareNonGitDirForInit({
+          cwd: noGiDir,
+          homeDir: env.userHome,
+          confirmGitInit: async () => true,
+          confirmGitignore: async () => false,
+        });
+        expect(noGiRes.status).toBe('initialized_git');
+        expect(noGiRes.createdGitignore).toBe(false);
+        expect(fs.existsSync(path.join(noGiDir, '.git'))).toBe(true);
+        expect(fs.existsSync(path.join(noGiDir, '.gitignore'))).toBe(false);
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });

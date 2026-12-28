@@ -4,7 +4,7 @@ import * as p from '@clack/prompts';
 import { Command } from 'commander';
 import type { SupportedAgent } from '@collie-dev/shared';
 import { loadConfig } from './config/config.js';
-import { initRepository } from './commands/init.js';
+import { initRepository, prepareNonGitDirForInit } from './commands/init.js';
 import { promptMainMenu, shouldShowInteractiveMenu } from './commands/menu.js';
 import {
   formatPrBriefMarkdown,
@@ -97,7 +97,40 @@ program
   .option('--agents <list>', 'Comma-separated agents to configure (claude,antigravity,codex,copilot,grok-build)')
   .option('--no-check', 'Skip initial baseline check run')
   .action(async (opts: { hooks: boolean; agents?: string; check: boolean }) => {
+    const msg = getMessages(detectLocale());
     const agents = opts.agents ? parseAgentsList(opts.agents) : undefined;
+    const isInteractive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+
+    const prep = await prepareNonGitDirForInit({
+      cwd: process.cwd(),
+      confirmGitInit: isInteractive
+        ? async () => {
+            const ok = await p.confirm({ message: msg.initNotGitPrompt, initialValue: true });
+            return !p.isCancel(ok) && ok === true;
+          }
+        : undefined,
+      confirmGitignore: isInteractive
+        ? async () => {
+            const ok = await p.confirm({ message: msg.initGitignorePrompt, initialValue: true });
+            return !p.isCancel(ok) && ok === true;
+          }
+        : undefined,
+    });
+
+    if (prep.status === 'blocked_home') {
+      console.error(msg.initHomeDirBlocked);
+      process.exit(1);
+    }
+    if (prep.status === 'declined') {
+      console.error(msg.initNotGitDeclined);
+      process.exit(1);
+    }
+    if (prep.status === 'initialized_git') {
+      console.log(msg.initGitCreated);
+      if (prep.createdGitignore) {
+        console.log(msg.initGitignoreCreated);
+      }
+    }
 
     const result = await initRepository({
       cwd: process.cwd(),
@@ -106,7 +139,6 @@ program
       runBaselineCheck: opts.check,
     });
 
-    const msg = getMessages(detectLocale());
     console.log(msg.initDone(result.paths.repoId));
     console.log(msg.initStorage(result.paths.repoDataDir));
     console.log(

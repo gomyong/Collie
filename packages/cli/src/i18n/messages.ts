@@ -120,6 +120,16 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       menuSave: '지금 상태 저장하기',
       menuRewind: '이전 시점으로 되돌리기',
       menuCancelled: '종료했습니다.',
+      initHomeDirBlocked:
+        '홈 폴더에서는 Collie를 시작할 수 없습니다.\n다음 할 일: 실제 프로젝트 폴더로 이동(`cd 내_프로젝트`)한 뒤 `collie init`을 실행하세요.',
+      initNotGitPrompt:
+        '이 폴더에는 아직 Git 기록이 없습니다. Collie를 쓰려면 Git을 시작해야 합니다. 지금 시작할까요?',
+      initGitignorePrompt:
+        '`.gitignore` 파일이 없습니다. `node_modules/`와 `.env`를 제외하는 `.gitignore`를 함께 만들까요?',
+      initNotGitDeclined:
+        'Git을 시작하지 않아 아무 파일도 만들지 않았습니다.\n다음 할 일: 프로젝트 폴더에서 `git init` 후 `collie init`을 다시 실행하세요.',
+      initGitCreated: '✓ 이 폴더에서 Git 기록을 시작했습니다.',
+      initGitignoreCreated: '✓ `node_modules/`와 `.env`가 제외된 `.gitignore`를 만들었습니다.',
     };
   }
 
@@ -199,5 +209,15 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     menuSave: 'Save current state now',
     menuRewind: 'Rewind to an earlier moment',
     menuCancelled: 'Cancelled.',
+    initHomeDirBlocked:
+      'Collie cannot be initialized in your home directory.\nNext step: Move into your project folder (`cd my-project`) and run `collie init` there.',
+    initNotGitPrompt:
+      'This folder is not a Git repository yet. Collie needs Git to track files. Initialize Git here now?',
+    initGitignorePrompt:
+      'No `.gitignore` found. Create one excluding `node_modules/` and `.env`?',
+    initNotGitDeclined:
+      'Cancelled — nothing was created.\nNext step: Run `git init` inside your project folder, then run `collie init` again.',
+    initGitCreated: '✓ Initialized Git repository in this folder.',
+    initGitignoreCreated: '✓ Created `.gitignore` excluding `node_modules/` and `.env`.',
   };
 }
