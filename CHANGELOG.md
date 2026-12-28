@@ -3,6 +3,14 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-12-28
+
+Build-check reliability fix for projects whose build output folder is not yet gitignored.
+
+### Fixed
+- **Untracked build artifacts no longer cause repeated `STALE` checks:** Inside build artifact directories (`isBuildArtifactPath`), check user Git tracking via `git ls-files -z` so untracked build outputs (e.g. unignored `dist/` overwritten across repeated `npm run build` runs) stay `PASS`, while Git-tracked files (such as `src/build/a.js`) and any changes outside build artifact folders continue to mark `STALE`.
+- **Expanded default `.gitignore` during `init`:** Include `dist/`, `.next/`, and `coverage/` alongside `node_modules/` and `.env` when `collie init` creates a new `.gitignore` in non-Git folders, with updated Korean/English prompts. Existing `.gitignore` files remain untouched.
+
 ## [0.2.1] - 2026-12-28
 
 Polish fixes for beginner onboarding, CLI error clarity, and check mutation integrity.

@@ -107,7 +107,7 @@ collie pr-brief --post    # Post comment via your own `gh` CLI
 * **Phase 1C (Pending):** Real-user usability validation (`D-1`~`D-3`).
 * **Phase 2 (Done):** Stdio MCP server (`collie mcp`, `allowMcpRewind: false` default, inline `recent_failures`, `AC-10`).
 * **Phase 3 (Done):** Opt-in PR summary CLI (`collie pr-brief` with `AC-5` exact tree-hash verification and `gh` CLI posting).
-* **v0.2.1 (Latest):** Non-interactive `init` check candidate hints + `--check-command`, Korean/English missing-Git install guide, clean top-level CLI error messages without stack traces, and stricter `STALE` checks for pre-existing `build/`·`dist/` files — see [CHANGELOG.md](./CHANGELOG.md).
+* **v0.2.2 (Latest):** Prevent repeated `npm run build` checks from marking `STALE` on untracked build outputs while keeping Git-tracked files in `build/`·`dist/` guarded, and include `dist/`, `.next/`, and `coverage/` in `init`-generated `.gitignore` — see [CHANGELOG.md](./CHANGELOG.md).
 * **Next:** Real-user usability validation (`D-1`~`D-3`) and optional GitHub App.
 
 ---

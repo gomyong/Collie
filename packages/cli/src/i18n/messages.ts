@@ -129,11 +129,12 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       initNotGitPrompt:
         '이 폴더에는 아직 Git 기록이 없습니다. Collie를 쓰려면 Git을 시작해야 합니다. 지금 시작할까요?',
       initGitignorePrompt:
-        '`.gitignore` 파일이 없습니다. `node_modules/`와 `.env`를 제외하는 `.gitignore`를 함께 만들까요?',
+        '`.gitignore` 파일이 없습니다. `node_modules/`, `.env`, 빌드 폴더(`dist/`, `.next/`, `coverage/`)를 제외하는 `.gitignore`를 함께 만들까요?',
       initNotGitDeclined:
         'Git을 시작하지 않아 아무 파일도 만들지 않았습니다.\n다음 할 일: 프로젝트 폴더에서 `git init` 후 `collie init`을 다시 실행하세요.',
       initGitCreated: '✓ 이 폴더에서 Git 기록을 시작했습니다.',
-      initGitignoreCreated: '✓ `node_modules/`와 `.env`가 제외된 `.gitignore`를 만들었습니다.',
+      initGitignoreCreated:
+        '✓ `node_modules/`, `.env`, 빌드 폴더(`dist/`, `.next/`, `coverage/`)가 제외된 `.gitignore`를 만들었습니다.',
       initSelectCheckPrompt:
         '빠른 타입 검사 대신 아래 명령을 자동 검사로 쓸까요? (최대 60초 제한)',
       initSelectCheckSkip: '자동 검사 설정 안 함 (직접 실행해서 확인)',
@@ -229,11 +230,12 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     initNotGitPrompt:
       'This folder is not a Git repository yet. Collie needs Git to track files. Initialize Git here now?',
     initGitignorePrompt:
-      'No `.gitignore` found. Create one excluding `node_modules/` and `.env`?',
+      'No `.gitignore` found. Create one excluding `node_modules/`, `.env`, and build folders (`dist/`, `.next/`, `coverage/`)?',
     initNotGitDeclined:
       'Cancelled — nothing was created.\nNext step: Run `git init` inside your project folder, then run `collie init` again.',
     initGitCreated: '✓ Initialized Git repository in this folder.',
-    initGitignoreCreated: '✓ Created `.gitignore` excluding `node_modules/` and `.env`.',
+    initGitignoreCreated:
+      '✓ Created `.gitignore` excluding `node_modules/`, `.env`, and build folders (`dist/`, `.next/`, `coverage/`).',
     initSelectCheckPrompt:
       'No fast typecheck found. Use one of these scripts as your automatic check? (60s timeout)',
     initSelectCheckSkip: 'Skip automatic check (verify manually)',

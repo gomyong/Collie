@@ -34,7 +34,7 @@ export function isNpxCacheCommand(commandOrPath: string): boolean {
   return /(?:^|[\\/])_npx(?:[\\/]|$)/.test(commandOrPath);
 }
 
-const DEFAULT_GITIGNORE_CONTENT = `node_modules/\n.env\n.env.*\n`;
+const DEFAULT_GITIGNORE_CONTENT = `node_modules/\n.env\n.env.*\ndist/\n.next/\ncoverage/\n`;
 
 function sameRealPath(a: string, b: string): boolean {
   try {
@@ -63,7 +63,7 @@ export type PrepareNonGitDirResult =
  * - Checks that `git` is installed
  * - Refuses to initialize in the user's home directory
  * - Never creates `.git` or `.gitignore` without explicit user consent
- * - Optionally creates `.gitignore` with `node_modules/` and `.env` if absent and approved
+ * - Optionally creates `.gitignore` with `node_modules/`, `.env`, `dist/`, `.next/`, and `coverage/` if absent and approved
  */
 export async function prepareNonGitDirForInit(
   options: PrepareNonGitDirOptions,
