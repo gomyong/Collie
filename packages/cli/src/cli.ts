@@ -129,6 +129,10 @@ program
         : undefined,
     });
 
+    if (prep.status === 'git_missing') {
+      console.error(msg.initGitMissing);
+      process.exit(1);
+    }
     if (prep.status === 'blocked_home') {
       console.error(msg.initHomeDirBlocked);
       process.exit(1);

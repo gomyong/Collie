@@ -122,6 +122,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       menuCancelled: '종료했습니다.',
       initHomeDirBlocked:
         '홈 폴더에서는 Collie를 시작할 수 없습니다.\n다음 할 일: 실제 프로젝트 폴더로 이동(`cd 내_프로젝트`)한 뒤 `collie init`을 실행하세요.',
+      initGitMissing:
+        '이 컴퓨터에 Git이 설치되어 있지 않아 Collie를 시작할 수 없습니다.\n다음 할 일: Git을 먼저 설치한 뒤 `collie init`을 다시 실행하세요.\n  - macOS: 터미널에서 `xcode-select --install`\n  - Windows / 기타: https://git-scm.com/downloads',
       initNotGitPrompt:
         '이 폴더에는 아직 Git 기록이 없습니다. Collie를 쓰려면 Git을 시작해야 합니다. 지금 시작할까요?',
       initGitignorePrompt:
@@ -218,6 +220,8 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     menuCancelled: 'Cancelled.',
     initHomeDirBlocked:
       'Collie cannot be initialized in your home directory.\nNext step: Move into your project folder (`cd my-project`) and run `collie init` there.',
+    initGitMissing:
+      'Git is not installed on this machine, so Collie cannot initialize yet.\nNext step: Install Git first, then run `collie init` again.\n  - macOS: run `xcode-select --install`\n  - Windows / Linux: https://git-scm.com/downloads',
     initNotGitPrompt:
       'This folder is not a Git repository yet. Collie needs Git to track files. Initialize Git here now?',
     initGitignorePrompt:

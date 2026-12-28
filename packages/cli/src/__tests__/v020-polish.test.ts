@@ -68,4 +68,52 @@ describe('v0.2.0 Polish Fixes', () => {
       env.cleanup();
     }
   });
+
+  it('2: init shows Korean/English Git installation guidance when git binary is missing', async () => {
+    const env = await createTempGitRepo({ 'a.txt': 'hello\n' });
+    const emptyBinDir = path.join(env.baseDir, 'empty-bin');
+    fs.mkdirSync(emptyBinDir, { recursive: true });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const koRes = spawnSync(process.execPath, [CLI_DIST_ENTRY, 'init', '--no-hooks'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: emptyBinDir,
+            LANG: 'ko_KR.UTF-8',
+            LC_ALL: 'ko_KR.UTF-8',
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+        expect(koRes.status).toBe(1);
+        expect(koRes.stderr).toContain('Git');
+        expect(koRes.stderr).toContain('git-scm.com');
+        expect(koRes.stderr).toMatch(/설치/);
+        expect(koRes.stderr).not.toContain('    at ');
+
+        const enRes = spawnSync(process.execPath, [CLI_DIST_ENTRY, 'init', '--no-hooks'], {
+          cwd: env.repoDir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: emptyBinDir,
+            LANG: 'en_US.UTF-8',
+            LC_ALL: 'en_US.UTF-8',
+            COLLIE_HOME: env.collieHome,
+            COLLIE_USER_HOME: env.userHome,
+          },
+        });
+        expect(enRes.status).toBe(1);
+        expect(enRes.stderr).toContain('Git');
+        expect(enRes.stderr).toContain('git-scm.com');
+        expect(enRes.stderr).not.toMatch(/[가-힣]/);
+        expect(enRes.stderr).not.toContain('    at ');
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });

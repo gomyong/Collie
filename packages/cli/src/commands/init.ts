@@ -10,7 +10,7 @@ import {
   type SuggestedCheck,
 } from '../config/config.js';
 import { CollieDb } from '../db/sqlite.js';
-import { execGit } from '../git/exec.js';
+import { execGit, isGitInstalled } from '../git/exec.js';
 import { ensureRepoPaths, type RepoPaths } from '../git/paths.js';
 import { captureSnapshot, ensureStoreInitialized } from '../git/store.js';
 import { getHookAdapter, listHookAdapters } from '../hooks/registry.js';
@@ -53,12 +53,14 @@ export interface PrepareNonGitDirOptions {
 
 export type PrepareNonGitDirResult =
   | { status: 'already_git'; createdGitignore: false }
+  | { status: 'git_missing'; createdGitignore: false }
   | { status: 'blocked_home'; createdGitignore: false }
   | { status: 'declined'; createdGitignore: false }
   | { status: 'initialized_git'; createdGitignore: boolean };
 
 /**
  * Handles running `collie init` in a folder that is not yet a Git repository:
+ * - Checks that `git` is installed
  * - Refuses to initialize in the user's home directory
  * - Never creates `.git` or `.gitignore` without explicit user consent
  * - Optionally creates `.gitignore` with `node_modules/` and `.env` if absent and approved
@@ -66,6 +68,10 @@ export type PrepareNonGitDirResult =
 export async function prepareNonGitDirForInit(
   options: PrepareNonGitDirOptions,
 ): Promise<PrepareNonGitDirResult> {
+  if (!(await isGitInstalled(options.cwd))) {
+    return { status: 'git_missing', createdGitignore: false };
+  }
+
   const homeDir = getUserHomeDir(options.homeDir);
   if (sameRealPath(options.cwd, homeDir)) {
     return { status: 'blocked_home', createdGitignore: false };
