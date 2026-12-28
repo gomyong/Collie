@@ -163,7 +163,7 @@ program
     console.log(
       result.config.checkCommand
         ? msg.initCheck(result.config.checkCommand, result.baselineStatus)
-        : msg.initCheck('No check', result.baselineStatus),
+        : `   ℹ ${msg.noCheckNotice}`,
     );
     if (result.inferredWarning) {
       console.log(`   ⚠ ${result.inferredWarning}`);
@@ -203,6 +203,9 @@ program
       process.exit(1);
     }
     console.log(report.healthLine);
+    if (!report.hasConfiguredCheck) {
+      console.log(`ℹ ${msg.noCheckNotice}`);
+    }
     console.log('');
     if (report.snapshots.length === 0) {
       console.log(msg.statusNoSnapshots);
@@ -396,6 +399,8 @@ program
               }
             }
           }
+        } else if (!config.checkCommand) {
+          console.log(`ℹ ${msg.noCheckNotice}`);
         }
 
         console.log(msg.rewindUndoHint);

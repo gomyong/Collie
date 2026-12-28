@@ -133,6 +133,7 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       initSelectCheckPrompt:
         '빠른 타입 검사 대신 아래 명령을 자동 검사로 쓸까요? (최대 60초 제한)',
       initSelectCheckSkip: '자동 검사 설정 안 함 (직접 실행해서 확인)',
+      noCheckNotice: '자동 검사 없음 — 직접 실행해서 확인하세요.',
     };
   }
 
@@ -225,5 +226,6 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     initSelectCheckPrompt:
       'No fast typecheck found. Use one of these scripts as your automatic check? (60s timeout)',
     initSelectCheckSkip: 'Skip automatic check (verify manually)',
+    noCheckNotice: 'No automatic check — run your app manually to verify.',
   };
 }

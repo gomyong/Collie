@@ -330,4 +330,44 @@ describe('Stage 1 — Beginner-Friendly UX', () => {
       env2.cleanup();
     }
   });
+
+  it('1-5: clearly displays "no automatic check — verify manually" in init, status, and rewind when no check is configured', async () => {
+    const env = await createTempGitRepo({ 'notes.txt': 'hello v1\n' });
+
+    try {
+      await withIsolatedCollieEnv(env, async () => {
+        const run = (args: string[], lang: string) =>
+          execFileSync(process.execPath, [CLI_DIST_ENTRY, ...args], {
+            cwd: env.repoDir,
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              LANG: lang,
+              LC_ALL: lang,
+              COLLIE_HOME: env.collieHome,
+              COLLIE_USER_HOME: env.userHome,
+            },
+          });
+
+        const initKo = run(['init', '--no-hooks'], 'ko_KR.UTF-8');
+        expect(initKo).toContain('자동 검사 없음');
+        expect(initKo).toContain('직접 실행해서 확인하세요');
+
+        const statusKo = run(['status'], 'ko_KR.UTF-8');
+        expect(statusKo).toContain('자동 검사 없음');
+        expect(statusKo).toContain('직접 실행해서 확인하세요');
+
+        fs.writeFileSync(path.join(env.repoDir, 'notes.txt'), 'hello v2\n');
+        const rewindKo = run(['rewind', '--to', '1'], 'ko_KR.UTF-8');
+        expect(rewindKo).toContain('자동 검사 없음');
+        expect(rewindKo).toContain('직접 실행해서 확인하세요');
+
+        const statusEn = run(['status'], 'en_US.UTF-8');
+        expect(statusEn).toContain('No automatic check');
+        expect(statusEn).toContain('manually');
+      });
+    } finally {
+      env.cleanup();
+    }
+  });
 });
