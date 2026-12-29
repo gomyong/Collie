@@ -90,7 +90,16 @@ $ collie rewind
 * **Warns on stale staged changes:** Alerts you if `.git/index` still holds broken staged code.
 * **1-command undo that keeps your newer work:** `collie undo` reverts only what that rewind changed. Files you edited afterwards are left as they are and listed, a quarantined file never overwrites one with the same name, and the current state is backed up before anything is touched.
 
-#### 3. Optional MCP Server (`collie mcp`)
+#### 3. Git `pre-push` Safety Hook (Installed by `collie init`)
+Collie installs a `pre-push` hook under `<git-common-dir>/hooks/pre-push` (automatically shared across all `git worktree`s) without overwriting existing `pre-push` hooks or `core.hooksPath` (e.g. Husky):
+
+* **Blocks secrets across *every* commit being pushed:** Scans all commits in the push range (including secrets added in an intermediate commit and deleted in a later one) for `.env` files (excluding `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.schema`), private key files/blocks, and common API key prefixes. Secret values are never printed.
+* **Blocks destructive history pushes:** Blocks force pushes that would overwrite remote history (non-fast-forward) and remote branch/ref deletions.
+* **Warns on `FAIL` checks (does not block):** If the pushed commit tree matches a `FAIL` snapshot, prints a Korean/English warning and still allows the push.
+* **Skip or disable:** Skip once with `git push --no-verify`. Disable permanently by deleting `<git-common-dir>/hooks/pre-push` (and pass `collie init --no-pre-push` to avoid reinstalling).
+* **Honest limitation:** Pattern-based secret detection is **not perfect**—it can miss secrets and may occasionally produce false positives. Always treat exposed keys as compromised and rotate them immediately.
+
+#### 4. Optional MCP Server (`collie mcp`)
 Give AI coding agents direct read/checkpoint access without risking unintended rollbacks:
 
 ```bash
@@ -101,7 +110,7 @@ collie mcp --print-config
 * **Safe by default:** `collie_rewind` runs as dry-run preview only (`allowMcpRewind: false` by default) and suggests the exact CLI command for you to run—AI agents cannot overwrite your edits via MCP without explicit opt-in (`allowMcpRewind: true` + `confirm: true`). *(Note: agents with direct terminal access can still invoke CLI commands like `collie rewind`.)*
 * **Inline failure memory:** Every tool response includes recent rewind failure notes (`recent_failures`) directly so agents do not repeat already-reverted mistakes.
 
-#### 4. Opt-in PR Verification Brief (`collie pr-brief`)
+#### 5. Opt-in PR Verification Brief (`collie pr-brief`)
 Share an honest, cryptographically matched verification summary without a GitHub App or admin permissions:
 
 ```bash
@@ -131,7 +140,7 @@ collie pr-brief --post    # Post comment via your own `gh` CLI
 * **Phase 1C (Pending):** Real-user usability validation (`D-1`~`D-3`).
 * **Phase 2 (Done):** Stdio MCP server (`collie mcp`, `allowMcpRewind: false` default, inline `recent_failures`, `AC-10`).
 * **Phase 3 (Done):** Opt-in PR summary CLI (`collie pr-brief` with `AC-5` exact tree-hash verification and `gh` CLI posting).
-* **v0.2.2 (Latest):** Prevent repeated `npm run build` checks from marking `STALE` on untracked build outputs while keeping Git-tracked files in `build/`·`dist/` guarded, and include `dist/`, `.next/`, and `coverage/` in `init`-generated `.gitignore` — see [CHANGELOG.md](./CHANGELOG.md).
+* **v0.3.0 (Latest):** Git `pre-push` safety hook installed by `collie init` — blocks `.env`/secrets across all pushed commits (without printing raw values), force pushes, and remote deletions; warns on `FAIL` checks; preserves existing hooks/`core.hooksPath`; works in worktrees — see [CHANGELOG.md](./CHANGELOG.md).
 * **Next:** Real-user usability validation (`D-1`~`D-3`) and optional GitHub App.
 
 ---
