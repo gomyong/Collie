@@ -3,6 +3,20 @@
 All notable changes to **Collie** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-29
+
+Stage 2: Git `pre-push` safety hook before pushing to GitHub.
+
+### Added
+- **Git `pre-push` safety hook (`collie init`):**
+  - Installs a POSIX `pre-push` wrapper at `<git-common-dir>/hooks/pre-push` (automatically shared across all `git worktree`s) with `--no-pre-push` opt-out.
+  - Preserves existing user `pre-push` hooks and `core.hooksPath` (e.g. Husky) without overwriting them; updates outdated Collie hooks in-place without duplicates.
+  - Scans **every** commit in the push range (including intermediate commits where secrets were later deleted) for `.env`/`.env.*` files (allowing `.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.schema`), binary private key files (`id_rsa`, `id_ed25519`, `*.p12`, `*.pfx`), private key blocks, and high-confidence API key prefixes—never printing raw secret values.
+  - Blocks force pushes that would overwrite remote history (non-fast-forward), missing remote commit history (`git fetch` guidance), and remote ref deletions.
+  - Warns without blocking when the pushed commit tree matches a `FAIL` snapshot.
+  - Plain Korean/English guidance with what happened, next steps, skip once (`git push --no-verify`), and disable instructions.
+- **README documentation:** Added `pre-push` safety hook guide and explicitly noted that pattern-based secret detection is not perfect.
+
 ## [0.2.2] - 2026-12-28
 
 Build-check reliability fix for projects whose build output folder is not yet gitignored.
