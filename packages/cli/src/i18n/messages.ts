@@ -151,8 +151,12 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       prePushSkippedExisting: (hookPath: string) =>
         `   안전장치: 기존 pre-push 훅(${hookPath})이 있어 덮어쓰지 않고 건너뛰었습니다.`,
       prePushSecretHeader: '⛔ push를 막았습니다: 올리려는 커밋 기록에 민감한 파일이나 키로 보이는 값이 있습니다.',
-      prePushSecretNext:
-        '다음 할 일: 중간 커밋에서 지웠더라도 Git 기록에 남아 있습니다. 해당 키를 즉시 폐기·재발급하고 커밋 기록에서 제거한 뒤 다시 push하세요. (키 원문은 보안상 출력하지 않았습니다.)',
+      prePushSecretNext: [
+        '다음 할 일 (Collie는 커밋 기록을 자동으로 바꾸지 않습니다):',
+        '  1. 이미 유출된 것으로 보고 해당 키를 먼저 폐기·재발급하세요.',
+        '  2. 키 원문은 보안상 출력하지 않았습니다. 아래 문장을 AI에게 붙여 넣어 기록에서 안전하게 빼 달라고 요청하세요:',
+        '     "방금 push가 민감한 파일/키 때문에 막혔어. 위에서 알려준 파일과 커밋 번호를 확인해서, 내 허락을 받은 뒤 기록에서 안전하게 빼는 방법을 단계별로 안내하고 도와줘. 키 원문은 출력하지 말고 강제 push는 쓰지 마."',
+      ].join('\n'),
       prePushSecretKind: (kind: string) => {
         switch (kind) {
           case 'env_file':
@@ -173,21 +177,42 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
             return 'Slack 토큰';
           case 'stripe_live_key':
             return 'Stripe 라이브 시크릿 키';
+          case 'supabase_secret_key':
+            return 'Supabase 시크릿 키(sb_secret_...)';
+          case 'supabase_service_role_jwt':
+            return 'Supabase service_role JWT';
+          case 'db_url_password':
+            return '비밀번호가 포함된 DB 접속 주소';
           default:
             return kind;
         }
       },
+      prePushScanErrorHeader:
+        '⛔ push를 막았습니다: 커밋 내용을 끝까지 검사하지 못해 안전 여부를 확인할 수 없습니다.',
+      prePushScanErrorNext: [
+        '다음 할 일:',
+        '  1. 위 오류 이유를 확인하고 문제가 되는 커밋이나 Git 상태를 점검하세요.',
+        '  2. 혼자 해결하기 어렵다면 아래 문장을 AI에게 붙여 넣어 원인 확인을 요청하세요:',
+        '     "Collie pre-push 검사가 위 오류 때문에 실패해 push가 막혔어. 원인을 확인하고 안전하게 해결하는 방법을 알려줘."',
+      ].join('\n'),
       prePushForceHeader: '⛔ push를 막았습니다: 원격 기록을 덮어쓰는 강제 push(non-fast-forward)입니다.',
-      prePushForceNext:
-        '다음 할 일: 먼저 `git pull`로 원격 변경을 받아 합친 뒤 일반 `git push`를 실행하세요.',
+      prePushForceNext: [
+        '다음 할 일 (Collie는 기록을 자동으로 바꾸지 않습니다):',
+        '  1. 먼저 `git pull`로 원격 변경을 받아 합친 뒤 일반 `git push`를 실행하세요.',
+        '  2. 충돌이 나거나 헷갈리면 아래 문장을 AI에게 붙여 넣어 요청하세요:',
+        '     "강제 push가 막혔어. 원격 기록을 덮어쓰지 않고 내 작업을 안전하게 합쳐서 올리는 방법을 단계별로 도와줘."',
+      ].join('\n'),
       prePushUnknownRemoteHeader:
         '⛔ push를 막았습니다: 원격 브랜치의 이전 커밋 기록이 로컬에 없어 덮어쓰기 여부를 확인할 수 없습니다.',
       prePushUnknownRemoteNext:
         '다음 할 일: 먼저 `git fetch`로 원격 기록을 받아온 뒤 다시 push하세요.',
       prePushDeleteHeader: (remoteRef: string) =>
         `⛔ push를 막았습니다: 원격 브랜치 삭제(${remoteRef})가 요청되었습니다.`,
-      prePushDeleteNext:
-        '다음 할 일: 정말 삭제해야 한다면 아래 건너뛰기 방법을 확인하고 직접 실행하세요.',
+      prePushDeleteNext: [
+        '다음 할 일:',
+        '  1. 실수라면 아무것도 하지 마세요. 원격 브랜치는 그대로 안전합니다.',
+        '  2. 정말 삭제해야 한다면 아래 건너뛰기 방법을 확인하고 직접 실행하세요.',
+      ].join('\n'),
       prePushFailWarnHeader: (remoteRef: string, shortSha: string, label: string) =>
         `⚠ 경고: 올리려는 커밋(${remoteRef} @ ${shortSha})의 마지막 자동 검사(${label})가 실패(FAIL) 상태입니다. push는 계속 진행합니다.`,
       prePushFailWarnNext:
@@ -304,8 +329,12 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     prePushSkippedExisting: (hookPath: string) =>
       `   Safety:  Skipped Git pre-push hook because an existing hook was found (${hookPath}).`,
     prePushSecretHeader: '⛔ Push blocked: commits being pushed contain sensitive file(s) or secret-like value(s).',
-    prePushSecretNext:
-      'Next step: Even if deleted in a later commit, secrets remain in Git history. Revoke/rotate exposed keys, remove them from commit history, and push again. (Secret values are never printed.)',
+    prePushSecretNext: [
+      'Next step: (Collie never rewrites your Git history automatically)',
+      '  1. Treat any exposed key as compromised and revoke/rotate it first.',
+      '  2. Secret values are never printed. Paste this prompt into your AI agent to remove them safely:',
+      '     "My push was blocked because of sensitive files or keys. Check the file paths and commit hashes shown above, explain step-by-step how to remove them safely from history, and ask my confirmation before running any history-rewriting command. Do not print secret values and do not force push."',
+    ].join('\n'),
     prePushSecretKind: (kind: string) => {
       switch (kind) {
         case 'env_file':
@@ -326,21 +355,42 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
           return 'Slack token';
         case 'stripe_live_key':
           return 'Stripe live secret key';
+        case 'supabase_secret_key':
+          return 'Supabase secret key (sb_secret_...)';
+        case 'supabase_service_role_jwt':
+          return 'Supabase service_role JWT';
+        case 'db_url_password':
+          return 'Database URL containing a password';
         default:
           return kind;
       }
     },
+    prePushScanErrorHeader:
+      '⛔ Push blocked: Collie could not finish scanning the commits, so it cannot confirm the push is safe.',
+    prePushScanErrorNext: [
+      'Next step:',
+      '  1. Review the error reason above and check your Git repository state.',
+      '  2. If unsure, paste this prompt into your AI agent:',
+      '     "Collie pre-push failed with the error above and blocked my push. Help me inspect the cause and resolve it safely."',
+    ].join('\n'),
     prePushForceHeader: '⛔ Push blocked: this would overwrite remote history (force push / non-fast-forward).',
-    prePushForceNext:
-      'Next step: Run `git pull` to integrate remote changes, then run a regular `git push`.',
+    prePushForceNext: [
+      'Next step: (Collie never rewrites your Git history automatically)',
+      '  1. Run `git pull` to integrate remote changes, then run a regular `git push`.',
+      '  2. If you hit conflicts or are unsure, paste this prompt into your AI agent:',
+      '     "My force push was blocked. Help me integrate remote changes safely without overwriting remote history and push normally."',
+    ].join('\n'),
     prePushUnknownRemoteHeader:
       '⛔ Push blocked: remote commit history is missing locally, so Collie cannot verify it is safe to push.',
     prePushUnknownRemoteNext:
       'Next step: Run `git fetch` to update remote history, then push again.',
     prePushDeleteHeader: (remoteRef: string) =>
       `⛔ Push blocked: deleting remote ref (${remoteRef}) is blocked by Collie safety hook.`,
-    prePushDeleteNext:
-      'Next step: If you truly intend to delete this remote ref, use the skip option below.',
+    prePushDeleteNext: [
+      'Next step:',
+      '  1. If this was a mistake, do nothing—the remote branch is still safe.',
+      '  2. If you truly intend to delete it, use the skip option below explicitly.',
+    ].join('\n'),
     prePushFailWarnHeader: (remoteRef: string, shortSha: string, label: string) =>
       `⚠ Warning: the latest automatic check (${label}) for ${remoteRef} @ ${shortSha} is FAIL. Push will continue.`,
     prePushFailWarnNext:

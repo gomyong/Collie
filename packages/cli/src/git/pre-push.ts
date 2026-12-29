@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,9 @@ const SAFE_ENV_BASENAMES = new Set([
 const PRIVATE_KEY_BASENAMES = new Set(['id_rsa', 'id_ed25519']);
 const PRIVATE_KEY_EXTENSIONS = ['.p12', '.pfx'];
 
+const MAX_LINE_CHUNK_CHARS = 1_024 * 1_024; // 1 MiB sliding chunk for giant single-line diffs
+const LINE_CHUNK_OVERLAP = 512;
+
 export type SecretKind =
   | 'env_file'
   | 'private_key_file'
@@ -29,16 +33,15 @@ export type SecretKind =
   | 'github_token'
   | 'aws_access_key'
   | 'slack_token'
-  | 'stripe_live_key';
+  | 'stripe_live_key'
+  | 'supabase_secret_key'
+  | 'supabase_service_role_jwt'
+  | 'db_url_password';
 
-const SECRET_LINE_PATTERNS: Array<{ kind: SecretKind; pattern: RegExp }> = [
+const STATIC_SECRET_PATTERNS: Array<{ kind: SecretKind; pattern: RegExp }> = [
   {
     kind: 'private_key',
     pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/,
-  },
-  {
-    kind: 'ai_api_key',
-    pattern: /\bsk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_-]{20,}\b/,
   },
   {
     kind: 'google_api_key',
@@ -61,6 +64,36 @@ const SECRET_LINE_PATTERNS: Array<{ kind: SecretKind; pattern: RegExp }> = [
     pattern: /\b(?:sk|rk)_live_[0-9A-Za-z]{16,}\b/,
   },
 ];
+
+const PREFIXED_AI_KEY_REGEX =
+  /\bsk-(?:proj|svcacct|admin|ant(?:-api\d{2}|-admin\d{2})?|or-v1)-([A-Za-z0-9_-]{20,})\b/g;
+const LEGACY_AI_KEY_REGEX = /\bsk-([A-Za-z0-9]{20,})\b/g;
+const SUPABASE_SECRET_REGEX = /\bsb_secret_([A-Za-z0-9_-]{16,})\b/g;
+const JWT_REGEX = /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
+const DB_URL_REGEX =
+  /\b(?:postgres(?:ql)?|mysql2?|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?):\/\/[^:\s/'"`]+:([^@\s/'"`]+)@[^\s'"`]+/gi;
+
+const PLACEHOLDER_PASSWORDS = new Set([
+  'password',
+  'pass',
+  'passwd',
+  'pwd',
+  'secret',
+  'your_password',
+  'your-password',
+  'yourpassword',
+  'my_password',
+  'my-password',
+  'changeme',
+  'change_me',
+  'change-me',
+  'replace_me',
+  'replace-me',
+  'example',
+  'sample',
+  'placeholder',
+  'todo',
+]);
 
 export interface PrePushInstallResult {
   status:
@@ -86,6 +119,11 @@ export interface SecretFinding {
   kind: SecretKind;
 }
 
+export interface ScanErrorFinding {
+  commitShort: string;
+  reason: string;
+}
+
 export interface ForcePushFinding {
   remoteRef: string;
   reason: 'non_fast_forward' | 'unknown_remote_history';
@@ -106,6 +144,7 @@ export interface PrePushCheckResult {
   blocked: boolean;
   hookPath: string;
   secretFindings: SecretFinding[];
+  scanErrors: ScanErrorFinding[];
   forceFindings: ForcePushFinding[];
   deleteFindings: DeleteRefFinding[];
   failWarnings: CheckFailWarning[];
@@ -130,7 +169,27 @@ export function buildPrePushHookScript(
   execPath: string = process.execPath,
   cliEntryPath: string = resolveDefaultCliEntryPath(),
 ): string {
-  return `#!/bin/sh\n${PRE_PUSH_HOOK_MARKER}\nexec ${escapePosixArg(execPath)} ${escapePosixArg(cliEntryPath)} _pre-push "$@"\n`;
+  return [
+    '#!/bin/sh',
+    PRE_PUSH_HOOK_MARKER,
+    `NODE_BIN=${escapePosixArg(execPath)}`,
+    `CLI_ENTRY=${escapePosixArg(cliEntryPath)}`,
+    'if [ ! -x "$NODE_BIN" ] || [ ! -f "$CLI_ENTRY" ]; then',
+    '  case "${COLLIE_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in',
+    '    ko*|KO*)',
+    '      printf \'%s\\n\' "⚠ Collie pre-push 안전장치가 작동하지 않습니다 (node 또는 Collie 실행 파일을 찾을 수 없음)." >&2',
+    '      printf \'%s\\n\' "  다음 할 일: \'collie init\'을 다시 실행해 훅을 복구하세요. (push는 막지 않고 계속 진행합니다.)" >&2',
+    '      ;;',
+    '    *)',
+    '      printf \'%s\\n\' "⚠ Collie pre-push safety hook is not running (node or Collie entry file is missing)." >&2',
+    '      printf \'%s\\n\' "  Next step: Run \'collie init\' again to repair the hook. (Push will continue without blocking.)" >&2',
+    '      ;;',
+    '  esac',
+    '  exit 0',
+    'fi',
+    'exec "$NODE_BIN" "$CLI_ENTRY" _pre-push "$@"',
+    '',
+  ].join('\n');
 }
 
 async function getCoreHooksPath(cwd: string): Promise<string | null> {
@@ -220,6 +279,9 @@ export function classifyBlockedSecretFilePath(relPath: string): SecretKind | nul
   const normalized = relPath.replace(/\\/g, '/');
   const base = path.posix.basename(normalized).toLowerCase();
 
+  if (base === '.envrc') {
+    return 'env_file';
+  }
   if (base === '.env' || base.startsWith('.env.')) {
     return SAFE_ENV_BASENAMES.has(base) ? null : 'env_file';
   }
@@ -232,18 +294,135 @@ export function classifyBlockedSecretFilePath(relPath: string): SecretKind | nul
   return null;
 }
 
+function hasKeyEntropy(token: string): boolean {
+  const hasDigit = /\d/.test(token);
+  const hasUpper = /[A-Z]/.test(token);
+  const hasLower = /[a-z]/.test(token);
+  return hasDigit || (hasUpper && hasLower);
+}
+
+function isPlaceholderValue(value: string): boolean {
+  const trimmed = value.trim();
+  const lower = trimmed.toLowerCase();
+  if (!trimmed) return true;
+  if (
+    trimmed.startsWith('$') ||
+    trimmed.startsWith('<') ||
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[') ||
+    trimmed.endsWith('>')
+  ) {
+    return true;
+  }
+  if (PLACEHOLDER_PASSWORDS.has(lower)) return true;
+  if (/^(?:x+|\*+|\.+|-+|_+)$/i.test(lower)) return true;
+  if (/(?:your[_-]|example|placeholder|changeme|replace[_-]?me)/i.test(lower)) return true;
+  return false;
+}
+
+function isSupabaseServiceRoleJwt(token: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const payloadB64 = parts[1];
+  const sig = parts[2];
+  if (!payloadB64 || !sig || isPlaceholderValue(sig)) return false;
+  try {
+    const decoded = Buffer.from(payloadB64, 'base64url').toString('utf8');
+    const parsed: unknown = JSON.parse(decoded);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const role = (parsed as { role?: unknown }).role;
+      return role === 'service_role';
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 /**
- * Detects secret-like values in a single line and returns ONLY kind labels.
- * Never returns or logs the matched secret text.
+ * Detects secret-like values in a single line (or chunk) and returns ONLY kind labels.
+ * Never returns or logs matched secret text.
  */
 export function detectSecretKindsInLine(line: string): SecretKind[] {
   const hits: SecretKind[] = [];
-  for (const { kind, pattern } of SECRET_LINE_PATTERNS) {
-    if (pattern.test(line)) {
+  const seen = new Set<SecretKind>();
+  const add = (kind: SecretKind) => {
+    if (!seen.has(kind)) {
+      seen.add(kind);
       hits.push(kind);
     }
+  };
+
+  for (const { kind, pattern } of STATIC_SECRET_PATTERNS) {
+    if (pattern.test(line)) {
+      add(kind);
+    }
   }
+
+  PREFIXED_AI_KEY_REGEX.lastIndex = 0;
+  for (let m = PREFIXED_AI_KEY_REGEX.exec(line); m !== null; m = PREFIXED_AI_KEY_REGEX.exec(line)) {
+    const suffix = m[1] ?? '';
+    if (hasKeyEntropy(suffix) && !isPlaceholderValue(suffix)) {
+      add('ai_api_key');
+      break;
+    }
+  }
+
+  if (!seen.has('ai_api_key')) {
+    LEGACY_AI_KEY_REGEX.lastIndex = 0;
+    for (let m = LEGACY_AI_KEY_REGEX.exec(line); m !== null; m = LEGACY_AI_KEY_REGEX.exec(line)) {
+      const suffix = m[1] ?? '';
+      if (hasKeyEntropy(suffix) && !isPlaceholderValue(suffix)) {
+        add('ai_api_key');
+        break;
+      }
+    }
+  }
+
+  SUPABASE_SECRET_REGEX.lastIndex = 0;
+  for (let m = SUPABASE_SECRET_REGEX.exec(line); m !== null; m = SUPABASE_SECRET_REGEX.exec(line)) {
+    const suffix = m[1] ?? '';
+    if (!isPlaceholderValue(suffix)) {
+      add('supabase_secret_key');
+      break;
+    }
+  }
+
+  JWT_REGEX.lastIndex = 0;
+  for (let m = JWT_REGEX.exec(line); m !== null; m = JWT_REGEX.exec(line)) {
+    if (isSupabaseServiceRoleJwt(m[0])) {
+      add('supabase_service_role_jwt');
+      break;
+    }
+  }
+
+  DB_URL_REGEX.lastIndex = 0;
+  for (let m = DB_URL_REGEX.exec(line); m !== null; m = DB_URL_REGEX.exec(line)) {
+    const password = m[1] ?? '';
+    if (!isPlaceholderValue(password)) {
+      add('db_url_password');
+      break;
+    }
+  }
+
   return hits;
+}
+
+function scanAddedTextWithChunking(text: string, onKind: (kind: SecretKind) => void): void {
+  if (text.length <= MAX_LINE_CHUNK_CHARS) {
+    for (const kind of detectSecretKindsInLine(text)) {
+      onKind(kind);
+    }
+    return;
+  }
+  const step = MAX_LINE_CHUNK_CHARS - LINE_CHUNK_OVERLAP;
+  for (let offset = 0; offset < text.length; offset += step) {
+    const slice = text.slice(offset, offset + MAX_LINE_CHUNK_CHARS);
+    for (const kind of detectSecretKindsInLine(slice)) {
+      onKind(kind);
+    }
+    if (offset + MAX_LINE_CHUNK_CHARS >= text.length) break;
+  }
 }
 
 async function resolveHookPathForDisplay(cwd: string): Promise<string> {
@@ -257,19 +436,54 @@ async function resolveHookPathForDisplay(cwd: string): Promise<string> {
   return '.git/hooks/pre-push';
 }
 
-async function resolveCommitOid(cwd: string, oid: string): Promise<string | null> {
-  const res = await execGit(['rev-parse', '--verify', '--quiet', `${oid}^{commit}`], {
+async function inspectObjectForCommit(
+  cwd: string,
+  oid: string,
+): Promise<{ status: 'commit'; commitSha: string } | { status: 'non_commit' } | { status: 'error'; reason: string }> {
+  const typeRes = await execGit(['cat-file', '-t', oid], { cwd, allowFailure: true });
+  if (typeRes.exitCode !== 0) {
+    return {
+      status: 'error',
+      reason: typeRes.stderr.trim() || `git cat-file -t failed (exit ${typeRes.exitCode})`,
+    };
+  }
+  const objType = typeRes.stdout.trim();
+  if (objType === 'blob' || objType === 'tree') {
+    return { status: 'non_commit' };
+  }
+  const revRes = await execGit(['rev-parse', '--verify', `${oid}^{commit}`], {
     cwd,
     allowFailure: true,
   });
-  return res.exitCode === 0 ? res.stdout.trim() || null : null;
+  if (revRes.exitCode !== 0 || !revRes.stdout.trim()) {
+    return {
+      status: 'error',
+      reason: revRes.stderr.trim() || `Failed to resolve commit for ${oid.slice(0, 7)}`,
+    };
+  }
+  return { status: 'commit', commitSha: revRes.stdout.trim() };
+}
+
+async function getCommitParentCount(cwd: string, commitSha: string): Promise<{ count: number; error?: string }> {
+  const res = await execGit(['rev-list', '--parents', '-n', '1', commitSha], {
+    cwd,
+    allowFailure: true,
+  });
+  if (res.exitCode !== 0) {
+    return {
+      count: 0,
+      error: res.stderr.trim() || `git rev-list --parents failed (exit ${res.exitCode})`,
+    };
+  }
+  const tokens = res.stdout.trim().split(/\s+/).filter(Boolean);
+  return { count: Math.max(0, tokens.length - 1) };
 }
 
 async function listCommitsForNewRef(
   cwd: string,
   localCommit: string,
   remoteName?: string,
-): Promise<string[]> {
+): Promise<{ commits: string[]; error?: string }> {
   let useNamedRemote = false;
   if (remoteName && !remoteName.includes('/') && !remoteName.includes(':')) {
     const remoteCfg = await execGit(['config', '--get', `remote.${remoteName}.url`], {
@@ -284,15 +498,74 @@ async function listCommitsForNewRef(
     : ['rev-list', localCommit, '--not', '--remotes'];
   const res = await execGit(args, { cwd, allowFailure: true });
   if (res.exitCode !== 0) {
-    const fallback = await execGit(['rev-list', localCommit], { cwd, allowFailure: true });
-    return fallback.exitCode === 0
-      ? fallback.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
-      : [localCommit];
+    return {
+      commits: [],
+      error: res.stderr.trim() || `git rev-list failed (exit ${res.exitCode})`,
+    };
   }
-  return res.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return {
+    commits: res.stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
 }
 
-async function scanCommitForSecrets(cwd: string, commitSha: string): Promise<SecretFinding[]> {
+function streamGitStdoutLines(
+  args: string[],
+  cwd: string,
+  onLine: (line: string) => void,
+): Promise<{ exitCode: number | null; stderr: string; spawnError?: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let remainder = '';
+    let stderr = '';
+    let spawnError: string | undefined;
+
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      const combined = remainder + chunk;
+      const lines = combined.split(/\r?\n/);
+      remainder = lines.pop() ?? '';
+      for (const line of lines) {
+        onLine(line);
+      }
+      // Prevent unbounded memory growth if a single line has no newline for tens of MB
+      if (remainder.length > MAX_LINE_CHUNK_CHARS * 2) {
+        onLine(remainder.slice(0, MAX_LINE_CHUNK_CHARS));
+        remainder = remainder.slice(MAX_LINE_CHUNK_CHARS - LINE_CHUNK_OVERLAP);
+      }
+    });
+
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      if (stderr.length < 2_000) {
+        stderr += chunk;
+      }
+    });
+
+    child.on('error', (err) => {
+      spawnError = err.message;
+    });
+
+    child.on('close', (code) => {
+      if (remainder.length > 0) {
+        onLine(remainder);
+        remainder = '';
+      }
+      resolve({ exitCode: code, stderr: stderr.trim(), spawnError });
+    });
+  });
+}
+
+async function scanCommitForSecrets(
+  cwd: string,
+  commitSha: string,
+): Promise<{ findings: SecretFinding[]; error?: ScanErrorFinding }> {
   const commitShort = commitSha.slice(0, 7);
   const findings: SecretFinding[] = [];
   const seen = new Set<string>();
@@ -304,14 +577,38 @@ async function scanCommitForSecrets(cwd: string, commitSha: string): Promise<Sec
     findings.push({ commitShort, filePath, kind });
   };
 
-  // 1. Check all added/modified file paths (catches empty .env files and binary key files too)
-  const namesRes = await execGit(
-    ['-c', 'core.quotepath=false', 'diff-tree', '--no-commit-id', '-r', '--root', '--diff-filter=AM', '--no-renames', '-z', commitSha],
-    { cwd, allowFailure: true },
-  );
-  if (namesRes.exitCode === 0 && namesRes.stdout) {
+  const parentInfo = await getCommitParentCount(cwd, commitSha);
+  if (parentInfo.error) {
+    return { findings, error: { commitShort, reason: parentInfo.error } };
+  }
+  const isMerge = parentInfo.count >= 2;
+  const addedPrefix = isMerge ? '+'.repeat(parentInfo.count) : '+';
+
+  // 1. Check all added/modified file paths (catches empty .env/.envrc files and binary key files too)
+  const nameArgs = [
+    '-c',
+    'core.quotepath=false',
+    'diff-tree',
+    '--no-commit-id',
+    '-r',
+    ...(isMerge ? ['--cc'] : ['--root']),
+    '--diff-filter=AM',
+    '--no-renames',
+    '-z',
+    commitSha,
+  ];
+  const namesRes = await execGit(nameArgs, { cwd, allowFailure: true });
+  if (namesRes.exitCode !== 0) {
+    return {
+      findings,
+      error: {
+        commitShort,
+        reason: namesRes.stderr.trim() || `git diff-tree -r failed (exit ${namesRes.exitCode})`,
+      },
+    };
+  }
+  if (namesRes.stdout) {
     const tokens = namesRes.stdout.split('\0');
-    // `diff-tree -r -z` outputs `<metadata>\0<path>\0...`
     for (let i = 0; i + 1 < tokens.length; i += 2) {
       const filePath = tokens[i + 1];
       if (!filePath) continue;
@@ -322,54 +619,70 @@ async function scanCommitForSecrets(cwd: string, commitSha: string): Promise<Sec
     }
   }
 
-  // 2. Scan added lines for secret-like content (skips binary patches, never logs line text)
-  const patchRes = await execGit(
-    [
-      '-c',
-      'core.quotepath=false',
-      'diff-tree',
-      '--no-commit-id',
-      '-p',
-      '--root',
-      '--diff-filter=AM',
-      '--no-renames',
-      '--no-ext-diff',
-      '--no-color',
-      '-U0',
-      '--format=',
-      commitSha,
-    ],
-    { cwd, allowFailure: true },
-  );
+  // 2. Stream added lines for secret-like content (no maxBuffer cap, never logs line text)
+  const patchArgs = [
+    '-c',
+    'core.quotepath=false',
+    'diff-tree',
+    '--no-commit-id',
+    '-p',
+    ...(isMerge ? ['--cc'] : ['--root']),
+    '--diff-filter=AM',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-color',
+    '-U0',
+    '--format=',
+    commitSha,
+  ];
 
-  if (patchRes.exitCode === 0 && patchRes.stdout) {
-    let currentFile: string | null = null;
-    let isBinary = false;
-    for (const line of patchRes.stdout.split(/\r?\n/)) {
-      if (line.startsWith('diff --git ')) {
-        currentFile = null;
-        isBinary = false;
-        continue;
-      }
-      if (line.startsWith('GIT binary patch') || /^Binary files .* differ$/.test(line)) {
-        isBinary = true;
-        continue;
-      }
-      if (line.startsWith('+++ b/')) {
-        currentFile = line.slice('+++ b/'.length).replace(/\t$/, '');
-        continue;
-      }
-      if (isBinary || !currentFile) continue;
-      if (line.startsWith('+') && !line.startsWith('+++')) {
-        const addedText = line.slice(1);
-        for (const kind of detectSecretKindsInLine(addedText)) {
-          addFinding(currentFile, kind);
-        }
-      }
+  let currentFile: string | null = null;
+  let isBinary = false;
+  let inHunk = false;
+
+  const streamRes = await streamGitStdoutLines(patchArgs, cwd, (line) => {
+    if (line.startsWith('diff --git ') || line.startsWith('diff --cc ') || line.startsWith('diff --combined ')) {
+      currentFile = null;
+      isBinary = false;
+      inHunk = false;
+      return;
     }
+    if (line.startsWith('@@')) {
+      inHunk = true;
+      return;
+    }
+    if (line.startsWith('GIT binary patch') || /^Binary files .* differ$/.test(line)) {
+      isBinary = true;
+      return;
+    }
+    if (!inHunk && line.startsWith('+++ b/')) {
+      currentFile = line.slice('+++ b/'.length).replace(/\t$/, '');
+      return;
+    }
+    if (!inHunk || isBinary || !currentFile) return;
+
+    if (line.startsWith(addedPrefix)) {
+      // For normal commits ignore accidental `+++` header (already gated by `inHunk`),
+      // and for merge commits extract only the line content after the combined `+` markers.
+      const addedText = line.slice(addedPrefix.length);
+      scanAddedTextWithChunking(addedText, (kind) => addFinding(currentFile!, kind));
+    }
+  });
+
+  if (streamRes.spawnError || streamRes.exitCode !== 0) {
+    return {
+      findings,
+      error: {
+        commitShort,
+        reason:
+          streamRes.spawnError ||
+          streamRes.stderr ||
+          `git diff-tree -p failed (exit ${streamRes.exitCode ?? 'unknown'})`,
+      },
+    };
   }
 
-  return findings;
+  return { findings };
 }
 
 export async function runPrePushCheck(options: {
@@ -384,6 +697,7 @@ export async function runPrePushCheck(options: {
   const updates = parsePrePushUpdates(options.rawStdin);
 
   const secretFindings: SecretFinding[] = [];
+  const scanErrors: ScanErrorFinding[] = [];
   const forceFindings: ForcePushFinding[] = [];
   const deleteFindings: DeleteRefFinding[] = [];
   const failWarnings: CheckFailWarning[] = [];
@@ -397,22 +711,30 @@ export async function runPrePushCheck(options: {
       continue;
     }
 
-    const localCommit = await resolveCommitOid(options.cwd, update.localSha);
-    if (!localCommit) {
-      // Tag or ref pointing to a non-commit object (blob/tree) -> skip commit checks safely
+    const obj = await inspectObjectForCommit(options.cwd, update.localSha);
+    if (obj.status === 'non_commit') {
+      continue;
+    }
+    if (obj.status === 'error') {
+      scanErrors.push({ commitShort: update.localSha.slice(0, 7), reason: obj.reason });
       continue;
     }
 
+    const localCommit = obj.commitSha;
     refCommitsForFailCheck.push({ remoteRef: update.remoteRef, localCommit });
 
     if (!isZeroSha(update.remoteSha)) {
-      const remoteCommit = await resolveCommitOid(options.cwd, update.remoteSha);
-      if (!remoteCommit) {
+      const remoteObj = await inspectObjectForCommit(options.cwd, update.remoteSha);
+      if (remoteObj.status !== 'commit') {
         forceFindings.push({ remoteRef: update.remoteRef, reason: 'unknown_remote_history' });
-        for (const sha of await listCommitsForNewRef(options.cwd, localCommit, options.remoteName)) {
-          commitsToScan.add(sha);
+        const listRes = await listCommitsForNewRef(options.cwd, localCommit, options.remoteName);
+        if (listRes.error) {
+          scanErrors.push({ commitShort: localCommit.slice(0, 7), reason: listRes.error });
+        } else {
+          for (const sha of listRes.commits) commitsToScan.add(sha);
         }
       } else {
+        const remoteCommit = remoteObj.commitSha;
         const ancestorRes = await execGit(
           ['merge-base', '--is-ancestor', remoteCommit, localCommit],
           { cwd: options.cwd, allowFailure: true },
@@ -424,22 +746,33 @@ export async function runPrePushCheck(options: {
           cwd: options.cwd,
           allowFailure: true,
         });
-        if (rangeRes.exitCode === 0) {
+        if (rangeRes.exitCode !== 0) {
+          scanErrors.push({
+            commitShort: localCommit.slice(0, 7),
+            reason: rangeRes.stderr.trim() || `git rev-list failed (exit ${rangeRes.exitCode})`,
+          });
+        } else {
           for (const sha of rangeRes.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
             commitsToScan.add(sha);
           }
         }
       }
     } else {
-      for (const sha of await listCommitsForNewRef(options.cwd, localCommit, options.remoteName)) {
-        commitsToScan.add(sha);
+      const listRes = await listCommitsForNewRef(options.cwd, localCommit, options.remoteName);
+      if (listRes.error) {
+        scanErrors.push({ commitShort: localCommit.slice(0, 7), reason: listRes.error });
+      } else {
+        for (const sha of listRes.commits) commitsToScan.add(sha);
       }
     }
   }
 
   for (const commitSha of commitsToScan) {
-    const found = await scanCommitForSecrets(options.cwd, commitSha);
-    secretFindings.push(...found);
+    const res = await scanCommitForSecrets(options.cwd, commitSha);
+    secretFindings.push(...res.findings);
+    if (res.error) {
+      scanErrors.push(res.error);
+    }
   }
 
   // Check FAIL warning only (never blocks push)
@@ -477,14 +810,14 @@ export async function runPrePushCheck(options: {
 
   for (const del of deleteFindings) {
     lines.push(msg.prePushDeleteHeader(del.remoteRef));
-    lines.push(`  ${msg.prePushDeleteNext}`);
+    lines.push(msg.prePushDeleteNext);
     lines.push('');
   }
 
   for (const force of forceFindings) {
     if (force.reason === 'non_fast_forward') {
       lines.push(`${msg.prePushForceHeader} (${force.remoteRef})`);
-      lines.push(`  ${msg.prePushForceNext}`);
+      lines.push(msg.prePushForceNext);
     } else {
       lines.push(`${msg.prePushUnknownRemoteHeader} (${force.remoteRef})`);
       lines.push(`  ${msg.prePushUnknownRemoteNext}`);
@@ -497,7 +830,16 @@ export async function runPrePushCheck(options: {
     for (const f of secretFindings) {
       lines.push(`  - [${f.commitShort}] ${f.filePath} — ${msg.prePushSecretKind(f.kind)}`);
     }
-    lines.push(`  ${msg.prePushSecretNext}`);
+    lines.push(msg.prePushSecretNext);
+    lines.push('');
+  }
+
+  if (scanErrors.length > 0) {
+    lines.push(msg.prePushScanErrorHeader);
+    for (const e of scanErrors) {
+      lines.push(`  - [${e.commitShort}] ${e.reason}`);
+    }
+    lines.push(msg.prePushScanErrorNext);
     lines.push('');
   }
 
@@ -511,7 +853,10 @@ export async function runPrePushCheck(options: {
   }
 
   const blocked =
-    deleteFindings.length > 0 || forceFindings.length > 0 || secretFindings.length > 0;
+    deleteFindings.length > 0 ||
+    forceFindings.length > 0 ||
+    secretFindings.length > 0 ||
+    scanErrors.length > 0;
 
   if (blocked || failWarnings.length > 0) {
     lines.push(msg.prePushSkipAndDisableHint(hookPath));
@@ -521,6 +866,7 @@ export async function runPrePushCheck(options: {
     blocked,
     hookPath,
     secretFindings,
+    scanErrors,
     forceFindings,
     deleteFindings,
     failWarnings,
