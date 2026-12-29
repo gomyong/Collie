@@ -22,6 +22,7 @@ import {
 } from './commands/status.js';
 import { CollieDb } from './db/sqlite.js';
 import { findInitializedRepoPaths } from './git/paths.js';
+import { runPrePushCheck } from './git/pre-push.js';
 import {
   executeRewind,
   executeUndo,
@@ -94,10 +95,12 @@ program
   .command('init')
   .description('Enable Collie for this repo (and all its worktrees) and install agent lifecycle hooks')
   .option('--no-hooks', 'Skip installing global agent hooks')
+  .option('--no-pre-push', 'Skip installing the Git pre-push safety hook')
   .option('--agents <list>', 'Comma-separated agents to configure (claude,antigravity,codex,copilot,grok-build)')
   .option('--no-check', 'Skip initial baseline check run')
   .option('--check-command <cmd>', 'Explicit automatic check command (e.g. "npm run build")')
-  .action(async (opts: { hooks: boolean; agents?: string; check: boolean; checkCommand?: string }) => {
+  .action(
+    async (opts: { hooks: boolean; prePush: boolean; agents?: string; check: boolean; checkCommand?: string }) => {
     const msg = getMessages(detectLocale());
     const agents = opts.agents ? parseAgentsList(opts.agents) : undefined;
     const isInteractive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
@@ -151,6 +154,7 @@ program
     const result = await initRepository({
       cwd: process.cwd(),
       installHooks: opts.hooks,
+      installPrePush: opts.prePush,
       agents,
       checkCommandOverride,
       checkLabelOverride,
@@ -208,6 +212,20 @@ program
           : msg.hookInstalled;
       console.log(`   Hook:    ${h.displayName} ${stateLabel} -> ${h.configPath}`);
       if (h.notice) console.log(`            ℹ ${h.notice}`);
+    }
+    if (result.prePushResult) {
+      const pr = result.prePushResult;
+      if (pr.status === 'installed') {
+        console.log(msg.prePushInstalled(pr.hookPath));
+      } else if (pr.status === 'updated') {
+        console.log(msg.prePushUpdated(pr.hookPath));
+      } else if (pr.status === 'already_installed') {
+        console.log(msg.prePushAlreadyInstalled(pr.hookPath));
+      } else if (pr.status === 'skipped_hooks_path') {
+        console.log(msg.prePushSkippedHooksPath(pr.hooksPath ?? pr.hookPath));
+      } else if (pr.status === 'skipped_existing') {
+        console.log(msg.prePushSkippedExisting(pr.hookPath));
+      }
     }
     console.log(msg.initNextStep);
   });
@@ -557,6 +575,26 @@ program
       await runCheckForSnapshot(paths, db, config, Number.parseInt(snapshotIdStr, 10));
     } finally {
       db.close();
+    }
+  });
+
+program
+  .command('_pre-push', { hidden: true })
+  .argument('[remoteName]')
+  .argument('[remoteUrl]')
+  .action(async (remoteName?: string) => {
+    const rawStdin = await readStdinAsync(5_000);
+    const result = await runPrePushCheck({
+      cwd: process.cwd(),
+      rawStdin,
+      remoteName,
+      locale: detectLocale(),
+    });
+    if (result.output) {
+      console.error(result.output);
+    }
+    if (result.blocked) {
+      process.exit(1);
     }
   });
 

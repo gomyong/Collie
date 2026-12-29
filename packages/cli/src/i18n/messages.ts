@@ -142,6 +142,58 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
       initSuggestedChecksHint: (cmd: string) =>
         `   설정하려면: collie init --check-command "${cmd}"`,
       noCheckNotice: '자동 검사 없음 — 직접 실행해서 확인하세요.',
+      prePushInstalled: (hookPath: string) => `   안전장치: Git pre-push 훅 ✓ 설치 완료 -> ${hookPath}`,
+      prePushUpdated: (hookPath: string) => `   안전장치: Git pre-push 훅 ✓ 연결 갱신됨 -> ${hookPath}`,
+      prePushAlreadyInstalled: (hookPath: string) =>
+        `   안전장치: Git pre-push 훅 (이미 연결됨) -> ${hookPath}`,
+      prePushSkippedHooksPath: (hooksPath: string) =>
+        `   안전장치: core.hooksPath(${hooksPath})가 이미 설정되어 있어 pre-push 훅을 덮어쓰지 않고 건너뛰었습니다.`,
+      prePushSkippedExisting: (hookPath: string) =>
+        `   안전장치: 기존 pre-push 훅(${hookPath})이 있어 덮어쓰지 않고 건너뛰었습니다.`,
+      prePushSecretHeader: '⛔ push를 막았습니다: 올리려는 커밋 기록에 민감한 파일이나 키로 보이는 값이 있습니다.',
+      prePushSecretNext:
+        '다음 할 일: 중간 커밋에서 지웠더라도 Git 기록에 남아 있습니다. 해당 키를 즉시 폐기·재발급하고 커밋 기록에서 제거한 뒤 다시 push하세요. (키 원문은 보안상 출력하지 않았습니다.)',
+      prePushSecretKind: (kind: string) => {
+        switch (kind) {
+          case 'env_file':
+            return '.env 설정 파일';
+          case 'private_key_file':
+            return '개인 키 파일';
+          case 'private_key':
+            return '개인 키 블록(PRIVATE KEY)';
+          case 'ai_api_key':
+            return 'AI API 키(sk-...)';
+          case 'google_api_key':
+            return 'Google/Gemini API 키(AIza...)';
+          case 'github_token':
+            return 'GitHub 토큰';
+          case 'aws_access_key':
+            return 'AWS Access Key ID';
+          case 'slack_token':
+            return 'Slack 토큰';
+          case 'stripe_live_key':
+            return 'Stripe 라이브 시크릿 키';
+          default:
+            return kind;
+        }
+      },
+      prePushForceHeader: '⛔ push를 막았습니다: 원격 기록을 덮어쓰는 강제 push(non-fast-forward)입니다.',
+      prePushForceNext:
+        '다음 할 일: 먼저 `git pull`로 원격 변경을 받아 합친 뒤 일반 `git push`를 실행하세요.',
+      prePushUnknownRemoteHeader:
+        '⛔ push를 막았습니다: 원격 브랜치의 이전 커밋 기록이 로컬에 없어 덮어쓰기 여부를 확인할 수 없습니다.',
+      prePushUnknownRemoteNext:
+        '다음 할 일: 먼저 `git fetch`로 원격 기록을 받아온 뒤 다시 push하세요.',
+      prePushDeleteHeader: (remoteRef: string) =>
+        `⛔ push를 막았습니다: 원격 브랜치 삭제(${remoteRef})가 요청되었습니다.`,
+      prePushDeleteNext:
+        '다음 할 일: 정말 삭제해야 한다면 아래 건너뛰기 방법을 확인하고 직접 실행하세요.',
+      prePushFailWarnHeader: (remoteRef: string, shortSha: string, label: string) =>
+        `⚠ 경고: 올리려는 커밋(${remoteRef} @ ${shortSha})의 마지막 자동 검사(${label})가 실패(FAIL) 상태입니다. push는 계속 진행합니다.`,
+      prePushFailWarnNext:
+        '다음 할 일: `collie status`로 실패 원인을 확인하고, 필요하면 고친 뒤 다시 push하세요.',
+      prePushSkipAndDisableHint: (hookPath: string) =>
+        `참고: 이번만 건너뛰기 \`git push --no-verify\` · 영구 끄기 \`${hookPath}\` 삭제 (재설치 안 함: \`collie init --no-pre-push\`)`,
     };
   }
 
@@ -243,6 +295,58 @@ export function getMessages(locale: CollieLocale = detectLocale()) {
     initSuggestedChecksHint: (cmd: string) =>
       `   To enable one, run: collie init --check-command "${cmd}"`,
     noCheckNotice: 'No automatic check — run your app manually to verify.',
+    prePushInstalled: (hookPath: string) => `   Safety:  Git pre-push hook ✓ installed -> ${hookPath}`,
+    prePushUpdated: (hookPath: string) => `   Safety:  Git pre-push hook ✓ updated -> ${hookPath}`,
+    prePushAlreadyInstalled: (hookPath: string) =>
+      `   Safety:  Git pre-push hook (already installed) -> ${hookPath}`,
+    prePushSkippedHooksPath: (hooksPath: string) =>
+      `   Safety:  Skipped Git pre-push hook because core.hooksPath is already set (${hooksPath}).`,
+    prePushSkippedExisting: (hookPath: string) =>
+      `   Safety:  Skipped Git pre-push hook because an existing hook was found (${hookPath}).`,
+    prePushSecretHeader: '⛔ Push blocked: commits being pushed contain sensitive file(s) or secret-like value(s).',
+    prePushSecretNext:
+      'Next step: Even if deleted in a later commit, secrets remain in Git history. Revoke/rotate exposed keys, remove them from commit history, and push again. (Secret values are never printed.)',
+    prePushSecretKind: (kind: string) => {
+      switch (kind) {
+        case 'env_file':
+          return '.env file';
+        case 'private_key_file':
+          return 'private key file';
+        case 'private_key':
+          return 'private key block (PRIVATE KEY)';
+        case 'ai_api_key':
+          return 'AI API key (sk-...)';
+        case 'google_api_key':
+          return 'Google/Gemini API key (AIza...)';
+        case 'github_token':
+          return 'GitHub token';
+        case 'aws_access_key':
+          return 'AWS Access Key ID';
+        case 'slack_token':
+          return 'Slack token';
+        case 'stripe_live_key':
+          return 'Stripe live secret key';
+        default:
+          return kind;
+      }
+    },
+    prePushForceHeader: '⛔ Push blocked: this would overwrite remote history (force push / non-fast-forward).',
+    prePushForceNext:
+      'Next step: Run `git pull` to integrate remote changes, then run a regular `git push`.',
+    prePushUnknownRemoteHeader:
+      '⛔ Push blocked: remote commit history is missing locally, so Collie cannot verify it is safe to push.',
+    prePushUnknownRemoteNext:
+      'Next step: Run `git fetch` to update remote history, then push again.',
+    prePushDeleteHeader: (remoteRef: string) =>
+      `⛔ Push blocked: deleting remote ref (${remoteRef}) is blocked by Collie safety hook.`,
+    prePushDeleteNext:
+      'Next step: If you truly intend to delete this remote ref, use the skip option below.',
+    prePushFailWarnHeader: (remoteRef: string, shortSha: string, label: string) =>
+      `⚠ Warning: the latest automatic check (${label}) for ${remoteRef} @ ${shortSha} is FAIL. Push will continue.`,
+    prePushFailWarnNext:
+      'Next step: Run `collie status` to review the failure and fix it when ready.',
+    prePushSkipAndDisableHint: (hookPath: string) =>
+      `Tip: Skip once with \`git push --no-verify\` · Disable by deleting \`${hookPath}\` (skip on init with \`collie init --no-pre-push\`).`,
   };
 }
 

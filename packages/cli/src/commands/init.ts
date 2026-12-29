@@ -12,6 +12,7 @@ import {
 import { CollieDb } from '../db/sqlite.js';
 import { execGit, isGitInstalled } from '../git/exec.js';
 import { ensureRepoPaths, type RepoPaths } from '../git/paths.js';
+import { installPrePushHook, type PrePushInstallResult } from '../git/pre-push.js';
 import { captureSnapshot, ensureStoreInitialized } from '../git/store.js';
 import { getHookAdapter, listHookAdapters } from '../hooks/registry.js';
 import { getUserHomeDir, type HookInstallResult } from '../hooks/types.js';
@@ -113,6 +114,7 @@ export interface InitRepoOptions {
   cwd: string;
   homeDir?: string;
   installHooks?: boolean;
+  installPrePush?: boolean;
   agents?: SupportedAgent[];
   collieCommand?: string;
   checkCommandOverride?: string | null;
@@ -128,6 +130,7 @@ export interface InitRepoResult {
   npxWarning?: string;
   suggestedChecks: SuggestedCheck[];
   hookResults: HookInstallResult[];
+  prePushResult?: PrePushInstallResult;
   initialSnapshotId: number;
   baselineStatus: string;
 }
@@ -198,6 +201,11 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
     }
   }
 
+  let prePushResult: PrePushInstallResult | undefined;
+  if (options.installPrePush !== false) {
+    prePushResult = await installPrePushHook(paths.repoRoot, paths.gitCommonDir);
+  }
+
   const db = CollieDb.open(paths);
   let initialSnapshotId = 0;
   let baselineStatus = 'UNVERIFIED';
@@ -223,6 +231,7 @@ export async function initRepository(options: InitRepoOptions): Promise<InitRepo
     npxWarning,
     suggestedChecks: config.checkCommand ? [] : inferred.suggestedChecks,
     hookResults,
+    prePushResult,
     initialSnapshotId,
     baselineStatus,
   };
